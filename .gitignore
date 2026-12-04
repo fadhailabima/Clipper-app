@@ -1,0 +1,16 @@
+node_modules/
+.next/
+out/
+app/src-tauri/target/
+app/src-tauri/gen/
+app/src-tauri/binaries/*
+!app/src-tauri/binaries/.gitkeep
+engine/.venv/
+engine/build/
+engine/dist/
+engine/*.spec
+__pycache__/
+.DS_Store
+vendor/
+engine/.venv-win/
+*.tsbuildinfo

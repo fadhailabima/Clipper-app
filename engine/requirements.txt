@@ -1,0 +1,7 @@
+fastapi>=0.115
+uvicorn>=0.32
+openai>=1.60
+yt-dlp[default]>=2025.11.12   # [default] = + yt-dlp-ejs (YouTube JS challenge, butuh deno)
+pyinstaller>=6.11
+numpy>=1.26
+opencv-python-headless>=4.9
