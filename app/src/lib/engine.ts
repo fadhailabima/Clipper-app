@@ -5,6 +5,7 @@ export type Options = {
   count: number;
   style: string;
   language: "id" | "en" | "mixed";
+  transcript: "auto" | "whisper";   // auto = caption YouTube dulu, Whisper kalau tidak ada
   subtitle: string | null;
   sub_words: number;          // 0 = ikut gaya
   polish: boolean;            // koreksi ejaan subtitle (AI)
@@ -12,7 +13,8 @@ export type Options = {
   ending: "fade" | "soft" | "cut";   // penutup klip
   cover: boolean;             // cover frame terbaik + judul di awal klip
   hook: boolean;              // opening title di detik-detik awal
-  hook_style: "bar" | "highlight" | "box";   // gaya opening title
+  hook_style: string;         // gaya opening title (lihat HOOK_STYLES di ui.tsx)
+  hook_pos: "middle" | "top";
   accent: string;             // warna aksen: lime|yellow|cyan|pink|orange
   captions: boolean;          // caption TikTok + YouTube Shorts
   sfx: boolean;
@@ -30,6 +32,17 @@ export type Clip = {
   start: number; end: number; title: string; hook: string; score: number; reason: string;
   file: string; thumb: string; dir: string; views?: number; fixes?: number; cover?: string; ending?: string;
   social?: Social; track?: { speaker_switches?: number };
+  cover_text?: string; hook_text?: string;
+  status?: "queued" | "rendering" | "done" | "error"; error?: string | null; rev?: number;
+  edit?: Partial<Options>;
+};
+
+export type ClipEdit = Partial<Options> & { start?: number; end?: number; hook_text?: string; cover_text?: string };
+
+export type Window = {
+  start: number; end: number; duration: number; source: string;
+  words: { w: string; s: number; e: number }[];
+  options: Options;
 };
 
 export type Job = {
@@ -43,6 +56,7 @@ export type Probe = {
   id: string; title: string; duration: number; thumbnail: string; channel: string;
   estimate: { cost_usd: number; minutes: number };
   plan: Plan;
+  captions?: { available: boolean; kind: "manual" | "auto" | null; track: string | null };
 };
 
 export type Social = {
@@ -74,8 +88,8 @@ export const api = {
   setKey: (k: string) => req<{ has_key: boolean }>("/config", { openai_api_key: k }),
   probe: (url: string, options: Options) => req<Probe>("/probe", { url, options }),
   createJob: (url: string, options: Options) => req<Job>("/jobs", { url, options }),
-  plan: (duration_sec: number, duration: string | null, options: Options) =>
-    req<Plan>("/plan", { duration_sec, duration, options }),
+  plan: (duration_sec: number, duration: string | null, options: Options, has_captions = false) =>
+    req<Plan>("/plan", { duration_sec, duration, options, has_captions }),
   jobs: () => req<Job[]>("/jobs"),
   retry: (id: string) => req<Job>(`/jobs/${id}/retry`, {}),
   setViews: (job: string, idx: number, views: number) =>
@@ -83,7 +97,11 @@ export const api = {
   reveal: (path: string) => req("/reveal", { path }),
   music: () => req<{ dir: string; tracks: string[] }>("/music"),
   openMusic: () => req("/music/open", {}),
-  media: (p: string) => `${ENGINE}/media/${p}`,
+  media: (p: string, rev?: number) => `${ENGINE}/media/${p}${rev ? `?v=${rev}` : ""}`,
+  renderClip: (job: string, idx: number, edit: ClipEdit) => req<Clip>(`/jobs/${job}/clips/${idx}/render`, { edit }),
+  clipWindow: (job: string, idx: number) => req<Window>(`/jobs/${job}/clips/${idx}/transcript`),
+  suggest: (job: string, idx: number, start: number, end: number, variant: number) =>
+    req<{ hook_text: string; cover_text: string }>(`/jobs/${job}/clips/${idx}/suggest`, { start, end, variant }),
 };
 
 // ---- API key: Keychain via Tauri, fallback localStorage saat dev di browser ----

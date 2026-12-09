@@ -92,9 +92,14 @@ def fallback(clip: dict) -> dict:
                       "youtube_title": t, "youtube_description": clip.get("reason", ""), "youtube_tags": []})
 
 
-def generate(clip: dict, text: str, context: dict, api_key: str | None, cache_dir: Path | None = None) -> dict:
+def generate(clip: dict, text: str, context: dict, api_key: str | None, cache_dir: Path | None = None,
+             variant: int = 0, avoid: str | None = None) -> dict:
+    """variant > 0: minta alternatif lain (tombol "buat ulang"); avoid = teks hook yang sudah ada."""
     ctx = "\n".join(f"{k}: {v}" for k, v in context.items() if v)
     user = f"KONTEKS VIDEO:\n{ctx}\nJudul klip: {clip.get('title', '')}\n\nTRANSKRIP KLIP:\n{text}"
+    if variant:
+        user += (f"\n\nBuat ALTERNATIF #{variant} dengan sudut pandang berbeda"
+                 + (f"; jangan mirip dengan: \"{avoid}\"" if avoid else "") + ".")
     key = hashlib.sha1((MODEL_FAST + SYSTEM + user).encode()).hexdigest()[:16]
     cache = cache_dir / f"social_{key}.json" if cache_dir else None
     if cache and cache.exists():

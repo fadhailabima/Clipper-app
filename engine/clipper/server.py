@@ -11,8 +11,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import config
-from .download import probe
-from .pipeline import Job, Options, estimate, record_performance, run_job
+from . import download as dl
+from . import ytcaptions
+from .pipeline import (Job, Options, clip_options, estimate, record_performance, rerender_clip,
+                       run_job)
 from .plan import plan as make_plan
 
 config.ensure_dirs()
@@ -22,7 +24,7 @@ app.mount("/media", StaticFiles(directory=config.OUTPUT_DIR), name="media")
 
 STATE = {"api_key": os.getenv("OPENAI_API_KEY")}
 JOBS: dict[str, Job] = {}
-Q: "queue.Queue[Job]" = queue.Queue()
+Q: "queue.Queue[Job | tuple]" = queue.Queue()   # Job, atau ("rerender", job, idx, edit)
 
 
 def _load_history():
@@ -71,12 +73,22 @@ def _check_key(key: str) -> None:
 
 def _worker():
     while True:
-        job = Q.get()
+        item = Q.get()
         try:
-            run_job(job, STATE["api_key"])
-        except Exception as e:
-            traceback.print_exc()
-            job.status, job.message = "error", _friendly_error(e)
+            if isinstance(item, tuple):
+                _, job, idx, edit = item
+                try:
+                    rerender_clip(job, idx, edit, STATE["api_key"])
+                except Exception as e:
+                    traceback.print_exc()
+                    job.clips[idx]["error"] = _friendly_error(e)
+                continue
+            job = item
+            try:
+                run_job(job, STATE["api_key"])
+            except Exception as e:
+                traceback.print_exc()
+                job.status, job.message = "error", _friendly_error(e)
         finally:
             Q.task_done()
 
@@ -126,10 +138,14 @@ def set_config(body: ConfigIn):
 @app.post("/probe")
 def do_probe(body: ProbeIn):
     try:
-        meta = probe(body.url)
+        info = dl.extract(body.url)
     except Exception as e:
         raise HTTPException(400, f"Link tidak valid / gagal dibaca: {e}")
-    return {**meta, "estimate": estimate(meta["duration"], Options.from_dict(body.options)),
+    meta = dl.meta_of(info)
+    opts = Options.from_dict(body.options)
+    pick = ytcaptions._pick(info, opts.language)
+    caps = {"available": bool(pick), "kind": pick[0] if pick else None, "track": pick[1] if pick else None}
+    return {**meta, "captions": caps, "estimate": estimate(meta["duration"], opts, caps["available"]),
             "plan": make_plan(meta["duration"])}
 
 
@@ -137,6 +153,7 @@ class PlanIn(BaseModel):
     duration_sec: float
     duration: str | None = None      # None = rekomendasi; "40-50" = manual
     options: dict | None = None
+    has_captions: bool = False
 
 
 @app.post("/plan")
@@ -144,7 +161,7 @@ def do_plan(body: PlanIn):
     """Hitung rekomendasi jumlah klip + estimasi biaya (tanpa akses YouTube, instan)."""
     p = make_plan(body.duration_sec, body.duration)
     opts = Options.from_dict({**(body.options or {}), "duration": p["duration"]})
-    return {**p, "estimate": estimate(body.duration_sec, opts)}
+    return {**p, "estimate": estimate(body.duration_sec, opts, body.has_captions)}
 
 
 @app.post("/jobs")
@@ -188,6 +205,77 @@ def set_performance(job_id: str, idx: int, body: PerfIn):
     record_performance(job, idx, body.views)
     (config.OUTPUT_DIR / job.id / "job.json").write_text(json.dumps(job.to_dict(), ensure_ascii=False, indent=2))
     return job.clips[idx]
+
+
+class RenderIn(BaseModel):
+    edit: dict = {}
+
+
+def _clip(job_id: str, idx: int):
+    job = JOBS.get(job_id)
+    if not job or not (0 <= idx < len(job.clips)):
+        raise HTTPException(404, "Klip tidak ditemukan")
+    return job, job.clips[idx]
+
+
+@app.post("/jobs/{job_id}/clips/{idx}/render")
+def render_again(job_id: str, idx: int, body: RenderIn):
+    """Render ulang 1 klip (rentang, teks hook/cover, gaya). Masuk antrean yang sama dengan job."""
+    job, c = _clip(job_id, idx)
+    if job.status in ("queued", "running"):
+        raise HTTPException(400, "Tunggu job selesai dulu")
+    if c.get("status") in ("queued", "rendering"):
+        raise HTTPException(400, "Klip ini sedang dirender")
+    c["status"], c["error"] = "queued", None
+    Q.put(("rerender", job, idx, body.edit))
+    return c
+
+
+def _cached_transcript(job: Job) -> dict:
+    """Transkrip dari cache (tanpa jaringan). Urutan sama dengan pipeline: caption YouTube, lalu Whisper."""
+    vid = job.meta.get("id")
+    lang = job.options.language
+    d = config.CACHE_DIR / str(vid)
+    for name in ((f"transcript_yt_{lang}.json", f"transcript_{lang}.json")
+                 if job.options.transcript != "whisper" else (f"transcript_{lang}.json",)):
+        f = d / name
+        if f.exists():
+            return json.loads(f.read_text())
+    raise HTTPException(404, "Transkrip tidak ada di cache")
+
+
+@app.get("/jobs/{job_id}/clips/{idx}/transcript")
+def clip_transcript(job_id: str, idx: int, pad: float = 45.0):
+    """Kata-kata di sekitar klip (±pad detik) untuk editor rentang."""
+    job, c = _clip(job_id, idx)
+    tr = _cached_transcript(job)
+    a, b = max(0.0, c["start"] - pad), c["end"] + pad
+    words = [{"w": w["word"] + (w.get("p") or ""), "s": w["start"], "e": w["end"]}
+             for w in tr["words"] if a <= w["start"] <= b]
+    return {"start": a, "end": min(b, job.meta.get("duration") or b), "words": words,
+            "duration": job.meta.get("duration") or tr.get("duration"),
+            "source": tr.get("source", "whisper"), "options": clip_options(job, c).__dict__}
+
+
+class SuggestIn(BaseModel):
+    start: float | None = None
+    end: float | None = None
+    variant: int = 1
+
+
+@app.post("/jobs/{job_id}/clips/{idx}/suggest")
+def suggest_texts(job_id: str, idx: int, body: SuggestIn):
+    """Buat alternatif teks hook & cover dengan AI untuk rentang klip (tidak render)."""
+    from . import social
+    job, c = _clip(job_id, idx)
+    tr = _cached_transcript(job)
+    a = c["start"] if body.start is None else body.start
+    b = c["end"] if body.end is None else body.end
+    text = " ".join(w["word"] for w in tr["words"] if a <= w["start"] < b)
+    ctx = {"Judul": job.meta.get("title"), "Channel": job.meta.get("channel"), "Kata kunci": job.options.keywords}
+    s = social.generate(c, text, ctx, STATE["api_key"], cache_dir=config.CACHE_DIR / str(job.meta.get("id")),
+                        variant=body.variant, avoid=c.get("hook_text"))
+    return {"hook_text": s["hook_text"], "cover_text": s["cover_text"]}
 
 
 @app.get("/music")

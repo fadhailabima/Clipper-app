@@ -27,9 +27,11 @@ the matching build script and source tarball.
 - OpenAI Python SDK: Apache 2.0
 
 ## Font
-- Poppins ExtraBold (`engine/assets/fonts`, `app/public/fonts`): SIL Open Font License 1.1.
-  Copyright 2020 The Poppins Project Authors. https://github.com/itfoundry/Poppins
-  License text: `engine/assets/fonts/OFL-Poppins.txt`
+Semua di `engine/assets/fonts` dan `app/public/fonts`, lisensi SIL Open Font License 1.1
+(teks lisensi: `engine/assets/fonts/OFL-*.txt`).
+- Poppins ExtraBold. Copyright 2020 The Poppins Project Authors. https://github.com/itfoundry/Poppins
+- Anton. Copyright 2020 The Anton Project Authors. https://github.com/googlefonts/AntonFont
+- DM Serif Display Italic. Copyright 2014-2018 Adobe (Reserved Font Name "Source"), Copyright 2019 Google LLC. https://github.com/googlefonts/dm-fonts
 
 ## Model
 - YuNet face detection (`face_detection_yunet_2023mar.onnx`): MIT.

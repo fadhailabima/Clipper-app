@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api, type Clip, type Job } from "../lib/engine";
+import { ClipEditor } from "./editor";
 import { CopyButton, Icon, fmt, fmtDate } from "./ui";
 
 const STAGES = [
@@ -31,19 +32,24 @@ function Progress({ job }: { job: Job }) {
   );
 }
 
-function ClipCard({ c, onOpen }: { c: Clip; onOpen: () => void }) {
+function ClipCard({ c, n, onOpen }: { c: Clip; n: number; onOpen: () => void }) {
   return (
     <button className="clip" onClick={onOpen} title={c.title}>
       <div className="thumb">
-        <img src={api.media(c.cover || c.thumb)} alt="" loading="lazy" />
+        <img src={api.media(c.cover || c.thumb, c.rev)} alt="" loading="lazy" />
+        {(c.status === "queued" || c.status === "rendering") && (
+          <div className="rerender"><span className="spinner" style={{ width: 16, height: 16 }} />{c.status === "queued" ? "Antre" : "Render ulang"}</div>
+        )}
         <div className="ov"><Icon name="play" size={34} /></div>
-        <span className="tbadge score">{c.score}</span>
+        <span className="tbadge score">{String(n).padStart(2, "0")}</span>
         <span className="tbadge dur">{fmt(c.end - c.start)}</span>
       </div>
+      {c.score != null && <div className="scorebar" title={`Skor AI ${c.score}/100`}><span style={{ width: `${Math.max(4, Math.min(100, c.score))}%` }} /></div>}
       <div className="ctitle">{c.title}</div>
       <div className="cmeta">
         <span>{fmt(c.start)}–{fmt(c.end)}</span>
-        {c.views != null && <span>· {c.views.toLocaleString("id-ID")} views</span>}
+        {c.score != null && <span>skor {c.score}</span>}
+        {c.views != null && <span>{c.views.toLocaleString("id-ID")} views</span>}
       </div>
     </button>
   );
@@ -56,10 +62,10 @@ export function JobCard({ job, open, onToggle, onRetry, onOpenClip }: {
   const thumb = job.meta?.thumbnail;
   const status = job.status === "done" ? <span className="badge ok">{job.clips.length} klip</span>
     : job.status === "error" ? <span className="badge bad">Gagal</span>
-    : <span className="badge run">{job.status === "queued" ? "Antre" : "Diproses"}</span>;
+    : <span className="badge run">{job.status === "queued" ? "Antre" : "Memproses"}</span>;
 
   return (
-    <div className="card job">
+    <div className="job">
       <div className={`jobhead ${thumb ? "" : "nothumb"}`}>
         {thumb && <img src={thumb} alt="" />}
         <div style={{ minWidth: 0 }}>
@@ -67,7 +73,7 @@ export function JobCard({ job, open, onToggle, onRetry, onOpenClip }: {
           <div className="jobmeta">
             {status}
             <span>{fmtDate(job.created_at)}</span>
-            {job.meta?.duration ? <span>· video {fmt(job.meta.duration)}</span> : null}
+            {job.meta?.duration ? <span>Sumber {fmt(job.meta.duration)}</span> : null}
           </div>
         </div>
         <div className="jobactions">
@@ -99,7 +105,7 @@ export function JobCard({ job, open, onToggle, onRetry, onOpenClip }: {
 
       {open && job.clips.length > 0 && (
         <div className="clips">
-          {job.clips.map((c, i) => <ClipCard key={i} c={c} onOpen={() => onOpenClip(i)} />)}
+          {job.clips.map((c, i) => <ClipCard key={i} c={c} n={i + 1} onOpen={() => onOpenClip(i)} />)}
         </div>
       )}
     </div>
@@ -110,13 +116,14 @@ export function ClipModal({ job, index, onClose, onIndex }: {
   job: Job; index: number; onClose: () => void; onIndex: (i: number) => void;
 }) {
   const c = job.clips[index];
+  const [tab, setTab] = useState<"info" | "edit">("info");
   const [views, setViews] = useState(c.views != null ? String(c.views) : "");
   const [saved, setSaved] = useState(false);
   useEffect(() => { setViews(c.views != null ? String(c.views) : ""); setSaved(false); }, [c]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName === "INPUT") return;
+      if (["INPUT", "TEXTAREA"].includes((e.target as HTMLElement)?.tagName)) return;
       if (e.key === "Escape") onClose();
       if (e.key === "ArrowRight" && index < job.clips.length - 1) onIndex(index + 1);
       if (e.key === "ArrowLeft" && index > 0) onIndex(index - 1);
@@ -131,17 +138,23 @@ export function ClipModal({ job, index, onClose, onIndex }: {
   return (
     <div className="modal" onClick={onClose}>
       <div className="card cm" onClick={(e) => e.stopPropagation()}>
-        <video key={c.file} src={api.media(c.file)} poster={api.media(c.cover || c.thumb)} controls autoPlay />
+        <video key={`${c.file}-${c.rev ?? 0}`} src={api.media(c.file, c.rev)} poster={api.media(c.cover || c.thumb, c.rev)} controls autoPlay />
         <div className="side">
           <button className="iconbtn close" onClick={onClose} aria-label="Tutup"><Icon name="x" /></button>
           <div>
             <div className="mono muted" style={{ marginBottom: 6 }}>KLIP {index + 1} / {job.clips.length}</div>
             <h2>{c.title}</h2>
           </div>
+          <div className="tabs" role="tablist">
+            <button role="tab" aria-selected={tab === "info"} className={tab === "info" ? "on" : ""} onClick={() => setTab("info")}>Info & caption</button>
+            <button role="tab" aria-selected={tab === "edit"} className={tab === "edit" ? "on" : ""} onClick={() => setTab("edit")}>
+              <Icon name="scissors" size={13} />Edit klip</button>
+          </div>
+          {tab === "edit" ? <ClipEditor job={job} index={index} /> : <>
           <div className="metarow">
-            <span className="badge ok">skor {c.score}</span>
+            {c.score != null && <span className="badge ok">Skor {c.score}</span>}
             <span className="badge">{fmt(c.end - c.start)}</span>
-            <span className="badge">menit {fmt(c.start)}–{fmt(c.end)}</span>
+            <span className="badge">Sumber {fmt(c.start)}–{fmt(c.end)}</span>
             {c.fixes ? <span className="badge">{c.fixes} koreksi ejaan</span> : null}
             {c.track?.speaker_switches ? <span className="badge">{c.track.speaker_switches}× pindah pembicara</span> : null}
           </div>
@@ -185,6 +198,7 @@ export function ClipModal({ job, index, onClose, onIndex }: {
           <div className="actions">
             <button onClick={() => api.reveal(`${job.id}/${c.dir}`)}><Icon name="folder" size={14} />Tampilkan di Finder</button>
           </div>
+          </>}
 
           <div className="nav">
             <button className="ghost" disabled={index === 0} onClick={() => onIndex(index - 1)}><Icon name="left" size={14} />Sebelumnya</button>

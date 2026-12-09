@@ -50,8 +50,10 @@ def main():
     r.add_argument("--keywords", default="")
     r.add_argument("--quality", action="store_true")
     r.add_argument("--noise", action="store_true")
-    r.add_argument("--hook-style", default="bar", choices=["bar", "highlight", "box"],
+    r.add_argument("--hook-style", default="bar",
+                   choices=["bar", "highlight", "box", "tape", "stamp", "ticker", "neon", "serif", "sticker"],
                    help="gaya opening title (default: bar = garis aksen + 2 warna)")
+    r.add_argument("--whisper", action="store_true", help="paksa Whisper (abaikan caption YouTube)")
     r.add_argument("--accent", default="lime", help="warna aksen: lime|yellow|cyan|pink|orange atau hex #RRGGBB")
 
     a = ap.parse_args()
@@ -76,7 +78,8 @@ def main():
                    sub_words=a.sub_words, polish=not a.no_polish,
                    subtitle=None if a.subtitle == "none" else a.subtitle, layout=a.layout,
                    keywords=a.keywords, quality=a.quality, noise_reduction=a.noise,
-                   hook_style=a.hook_style, accent=a.accent)
+                   hook_style=a.hook_style, accent=a.accent,
+                   transcript="whisper" if a.whisper else "auto")
     job = Job(url=a.url, options=opts)
 
     def progress():

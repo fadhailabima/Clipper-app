@@ -107,26 +107,77 @@ export const fmt = (s = 0) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)
 export const fmtDate = (sec: number) => new Date(sec * 1000).toLocaleString("id-ID",
   { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
-/** Preview mini 9:16 untuk opening title. Animasi diputar ulang tiap gaya/warna berubah. */
+/** Gaya opening title & subtitle (nama = id di engine). */
 export const ACCENTS: Record<string, string> = {
   lime: "#C6F432", yellow: "#FFE14D", cyan: "#3DDCFF", pink: "#FF5FA2", orange: "#FF8A1F",
 };
+export const HOOK_STYLES: [string, string][] = [
+  ["bar", "Garis aksen"], ["highlight", "Highlight"], ["tape", "Pita"], ["stamp", "Cap merah"],
+  ["ticker", "Ticker"], ["neon", "Neon"], ["serif", "Serif"], ["sticker", "Stiker"], ["box", "Kotak atas"],
+];
+export const SUB_STYLES: [string, string][] = [
+  ["bold_pop", "Bold Pop"], ["pill", "Pill"], ["punch", "Punch"], ["word_pop", "Word Pop"], ["neon", "Neon"],
+  ["editorial", "Editorial"], ["karaoke", "Karaoke"], ["clean_minimal", "Clean"], ["boxed", "Boxed"], ["none", "Tanpa"],
+];
+const accentColor = (a: string) => ACCENTS[a] ?? a;
 
-export function OpeningPreview({ style, accent, lines }: { style: string; accent: string; lines?: [string, string] }) {
+function HookSample({ style, a, b }: { style: string; a: string; b: string }) {
+  if (style === "box") return <div className="hs-box">{`${a} ${b}`.toUpperCase()}</div>;
+  if (style === "ticker") return <div className="hs-ticker"><span className="k">{a.toUpperCase()}</span><span className="band">{b.toUpperCase()}</span></div>;
+  const up = style === "tape" || style === "stamp";
+  return (
+    <div className={`hs hs-${style}`}>
+      {style === "bar" && <span className="hs-barline" />}
+      <div className="hs-txt">
+        <div className="l1"><span>{up ? a.toUpperCase() : a}</span></div>
+        <div className="l2"><span>{up ? b.toUpperCase() : b}</span></div>
+      </div>
+      {style === "serif" && <span className="hs-rule" />}
+    </div>
+  );
+}
+
+/** Preview mini 9:16 untuk opening title. Animasi diputar ulang tiap gaya/warna berubah. */
+export function OpeningPreview({ style, accent, lines, pos = "middle" }: {
+  style: string; accent: string; lines?: [string, string]; pos?: string;
+}) {
   const [a, b] = lines ?? ["Lucia Mengungkap", "Rahasia Besar"];
-  const color = ACCENTS[accent] ?? accent;
   const [tick, setTick] = useState(0);
   return (
     <button className="op-prev" onClick={() => setTick((t) => t + 1)} title="Putar ulang animasi"
-      style={{ ["--acc" as string]: color }}>
-      <div key={`${style}-${accent}-${tick}`} className={`op is-${style}`}>
-        {style === "box" ? <div className="op-box">{`${a} ${b}`.toUpperCase()}</div> : <>
-          {style === "bar" && <span className="op-bar" />}
-          <div className="op-txt"><div className="op-l1">{a}</div><div className="op-l2">{b}</div></div>
-        </>}
+      style={{ ["--acc" as string]: accentColor(accent) }}>
+      <div key={`${style}-${accent}-${tick}`} className={`op is-${style} pos-${pos}`}>
+        <HookSample style={style} a={a} b={b} />
       </div>
       <div className="op-sub">YEAH <b>I</b> MEAN</div>
     </button>
+  );
+}
+
+function SubSample({ style }: { style: string }) {
+  if (style === "none") return <span className="ss-none">—</span>;
+  if (style === "word_pop") return <span className="ss ss-word_pop">BIKIN</span>;
+  const lower = style === "editorial" || style === "clean_minimal" || style === "boxed";
+  const w = lower ? ["bikin", "penasaran", "banget"] : ["BIKIN", "PENASARAN", "BANGET"];
+  return <span className={`ss ss-${style}`}>{w.map((x, i) => <span key={i} className={i === 1 ? "on" : ""}>{x}</span>)}</span>;
+}
+
+/** Galeri pilihan gaya: tile dengan preview + label. kind: "hook" | "sub". */
+export function StyleGallery({ kind, value, accent, onChange, cols = 3 }: {
+  kind: "hook" | "sub"; value: string; accent: string; onChange: (v: string) => void; cols?: number;
+}) {
+  const items = kind === "hook" ? HOOK_STYLES : SUB_STYLES;
+  return (
+    <div className="gallery" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)`, ["--acc" as string]: accentColor(accent) }}>
+      {items.map(([k, label]) => (
+        <button key={k} className={`gtile ${value === k ? "on" : ""}`} onClick={() => onChange(k)} title={label}>
+          <div className={`gprev ${kind}`}>
+            {kind === "hook" ? <div className={`op is-${k} tile`}><HookSample style={k} a="Wait" b="For It" /></div> : <SubSample style={k} />}
+          </div>
+          <span className="glabel">{label}</span>
+        </button>
+      ))}
+    </div>
   );
 }
 

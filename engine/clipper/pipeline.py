@@ -7,7 +7,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from . import config
-from .download import download
+from . import download as dl
+from . import ytcaptions
 from .render import render_clip
 from .moments import select_clips
 from .plan import parse_range
@@ -25,6 +26,7 @@ class Options:
     count: int = 8                   # maks 30
     style: str = "auto"              # auto|funny|educational|opinion|emotional|motivation
     language: str = "id"             # id|en|mixed
+    transcript: str = "auto"         # auto (caption YouTube, Whisper kalau tidak ada) | whisper
     subtitle: str | None = "bold_pop"
     sub_words: int = 0               # kata per baris subtitle; 0 = ikut gaya
     polish: bool = True              # koreksi ejaan subtitle pakai AI
@@ -33,7 +35,8 @@ class Options:
     cover: bool = True               # cover (frame terbaik + judul) di 0.5 dtk awal
     hook: bool = True                # opening title (teks hook) di detik-detik awal
     hook_style: str = "bar"          # bar (garis aksen + 2 warna) | highlight (blok warna) | box (kotak atas)
-    accent: str = "lime"             # warna aksen opening title & kata penting di cover
+    accent: str = "lime"             # warna aksen opening title, subtitle gaya baru & kata penting di cover
+    hook_pos: str = "middle"         # posisi opening title: middle | top
     captions: bool = True            # caption TikTok + judul/deskripsi/tag YouTube Shorts
     sfx: bool = True                 # whoosh di transisi cover, pop saat hook muncul
     music: bool = False              # musik latar dari ~/Movies/Clipper/music (auto-duck)
@@ -56,6 +59,13 @@ class Options:
         o.music_volume = max(0.02, min(1.0, float(o.music_volume)))
         if o.hook_style not in opening.HOOK_STYLES:
             o.hook_style = "bar"
+        if o.hook_pos not in opening.HOOK_POS:
+            o.hook_pos = "middle"
+        from .subtitles import STYLES as SUB_STYLES
+        if o.subtitle == "none":
+            o.subtitle = None
+        if o.subtitle and o.subtitle not in SUB_STYLES:
+            o.subtitle = "bold_pop"
         if o.accent not in opening.ACCENTS:
             o.accent = opening.accent_rgb(o.accent)   # hex bebas, atau fallback ke lime
         return o
@@ -84,10 +94,11 @@ class Job:
 TOKENS_PER_MIN = 330  # ±140 kata/menit + label waktu, bahasa Indonesia
 
 
-def estimate(duration_sec: float, opts: Options) -> dict:
+def estimate(duration_sec: float, opts: Options, has_captions: bool = False) -> dict:
     m = duration_sec / 60
     tin = m * TOKENS_PER_MIN + 1500
-    cost = m * config.PRICE_TRANSCRIBE_PER_MIN
+    whisper = not (has_captions and opts.transcript != "whisper")
+    cost = m * config.PRICE_TRANSCRIBE_PER_MIN if whisper else 0.0
     cost += tin / 1e6 * config.PRICE_FAST_IN_PER_M + 3000 / 1e6 * config.PRICE_FAST_OUT_PER_M
     if opts.quality:
         cost += tin / 1e6 * config.PRICE_QUALITY_IN_PER_M + 3000 / 1e6 * config.PRICE_QUALITY_OUT_PER_M
@@ -102,7 +113,10 @@ def estimate(duration_sec: float, opts: Options) -> dict:
     if opts.polish and opts.subtitle:
         # koreksi subtitle: ±1.200 token input (prompt + kata bernomor) & ±300 output per klip
         cost += opts.count * (1200 / 1e6 * config.PRICE_FAST_IN_PER_M + 300 / 1e6 * config.PRICE_FAST_OUT_PER_M)
-    seconds = m * 60 / 15 + m * 60 / 25 + opts.count * (30 if opts.polish else 20) + (60 if opts.quality else 20)
+    # download per bagian ±2x realtime (3 paralel); Whisper ±25x realtime; caption YouTube instan
+    clip_sec = sum(parse_range(opts.duration)) / 2
+    seconds = (m * 60 / 25 if whisper else 5) + opts.count * clip_sec / 2 / 3 \
+        + opts.count * (30 if opts.polish else 20) + (60 if opts.quality else 20)
     return {"cost_usd": round(cost, 2), "minutes": max(1, round(seconds / 60))}
 
 
@@ -151,6 +165,148 @@ def speech_ranges(words: list[dict], start: float, end: float, gap: float = 0.4)
     return [(a, b) for a, b in out]
 
 
+def fetch_section(url: str, info: dict, fut) -> tuple[str, float]:
+    """Hasil download bagian klip. Gagal → fallback download video penuh (sekali, lalu dipakai semua)."""
+    try:
+        return fut.result()
+    except Exception as e:
+        import logging
+        logging.getLogger("clipper.pipeline").warning("download bagian gagal, download penuh: %s", e)
+        return dl.download(url)["path"], 0.0
+
+
+def load_transcript(url: str, info: dict, o: Options, api_key: str | None, cb=None) -> dict:
+    """Caption YouTube dulu (gratis, instan). Tidak ada / user pilih Whisper → audio saja + Whisper."""
+    workdir = dl.video_dir(info["id"])
+    if o.transcript != "whisper":
+        cache = workdir / f"transcript_yt_{o.language}.json"
+        if cache.exists():
+            return json.loads(cache.read_text())
+        if cb:
+            cb(0.2, "ambil caption YouTube")
+        tr = ytcaptions.fetch(info, o.language)
+        if tr:
+            cache.write_text(json.dumps(tr, ensure_ascii=False))
+            return tr
+    full = workdir / "source.mp4"            # video penuh dari versi lama masih di cache
+    if full.exists():
+        src = full
+    else:
+        if cb:
+            cb(0.05, "caption YouTube tidak ada · download audio untuk Whisper")
+        src = dl.audio_only(url, info)
+    tr = transcribe(str(src), workdir, o.language, api_key,
+                    on_progress=(lambda p: cb(0.2 + 0.8 * p, "transkrip Whisper")) if cb else None,
+                    title=info.get("title") or "")
+    tr.setdefault("source", "whisper")
+    return tr
+
+
+def produce_clip(job: Job, c: dict, all_words: list[dict], info: dict, o: Options, api_key: str | None,
+                 ctx: dict, workdir: Path, sec=None, label: str = "klip", regen_social: bool = True,
+                 keep_texts: bool = False) -> None:
+    """Koreksi subtitle → teks cover/hook/caption → download bagian → render. Mengisi field klip.
+    regen_social=False: pakai teks yang sudah ada. keep_texts=True: caption diperbarui, tapi teks
+    cover/hook hasil edit user tidak ditimpa."""
+    job_dir = config.OUTPUT_DIR / job.id
+    name = c["dir"]
+    words = [w for w in all_words if w["end"] > c["start"] and w["start"] < c["end"]]
+    if o.polish and o.subtitle:
+        job.message = f"koreksi subtitle {label}"
+        fixed = polish_words(words, ctx, api_key, cache_dir=workdir)
+        c["fixes"] = sum(1 for a, b in zip(words, fixed) if a["word"] != b["word"]) + abs(len(fixed) - len(words))
+        words = fixed
+    c["text"] = " ".join(w["word"] for w in words if c["start"] <= w["start"] < c["end"])
+    if regen_social and (o.cover or o.hook or o.captions):
+        job.message = f"caption & cover {label}"
+        s = social.generate(c, c["text"], ctx, api_key, cache_dir=workdir)
+        if not keep_texts or not c.get("cover_text"):
+            c["cover_text"] = s["cover_text"]
+        if not keep_texts or not c.get("hook_text"):
+            c["hook_text"] = s["hook_text"]
+        if o.captions:
+            c["social"] = s
+    job.message = f"download bagian {label}"
+    if sec is None:
+        from concurrent.futures import Future
+        sec = Future()
+        try:
+            sec.set_result(dl.section(job.url, info, c["start"], c["end"]))
+        except Exception as e:
+            sec.set_exception(e)
+    src, off = fetch_section(job.url, info, sec)
+    job.message = f"render {label}"
+    out = job_dir / name
+    for old in ("cover.png", "cover.jpg", "caption.txt"):   # render ulang tanpa cover → jangan sisakan yang lama
+        (out / old).unlink(missing_ok=True)
+    music = audio.pick_music(f"{job.id}-{name}") if o.music else None
+    render_clip(src, out, c, words, src_offset=off, layout=o.layout, subtitle_style=o.subtitle,
+                noise_reduction=o.noise_reduction, sub_words=o.sub_words,
+                cover_text=c.get("cover_text") if o.cover else None,
+                hook_text=c.get("hook_text") if o.hook else None,
+                music=music, music_volume=o.music_volume, sfx=o.sfx,
+                speech=speech_ranges(words, c["start"], c["end"]), active_speaker=o.active_speaker,
+                ending=o.ending, hook_style=o.hook_style, accent=o.accent, hook_pos=o.hook_pos)
+    if o.captions and c.get("social"):
+        (out / "caption.txt").write_text(social.caption_txt(c["social"]), encoding="utf-8")
+    c["cover"] = f"{job.id}/{name}/cover.jpg" if (out / "cover.jpg").exists() else None
+    c["file"] = f"{job.id}/{name}/clip.mp4"
+    c["thumb"] = f"{job.id}/{name}/thumb.jpg"
+    c["rev"] = int(time.time())          # cache-buster untuk UI setelah render ulang
+
+
+# opsi yang boleh diubah per klip dari editor (sisanya ikut opsi job)
+CLIP_OPTS = ("layout", "subtitle", "sub_words", "hook", "hook_style", "hook_pos", "accent", "cover",
+             "ending", "active_speaker", "sfx", "music", "polish")
+
+
+def clip_options(job: Job, c: dict) -> Options:
+    return Options.from_dict({**asdict(job.options), **(c.get("edit") or {})})
+
+
+def rerender_clip(job: Job, idx: int, edit: dict, api_key: str | None = None):
+    """Render ulang 1 klip dengan rentang / teks / gaya baru. Video tidak diproses ulang dari awal:
+    transkrip dari cache, hanya bagian klip yang didownload."""
+    api_key = api_key or os.getenv("OPENAI_API_KEY")
+    c = job.clips[idx]
+    c["status"], c["error"] = "rendering", None
+    try:
+        e = dict(c.get("edit") or {})
+        e.update({k: v for k, v in edit.items() if k in CLIP_OPTS})
+        c["edit"] = e
+        o = clip_options(job, c)
+        if o.subtitle == "none":
+            o.subtitle = None
+        range_changed = False
+        if "start" in edit and "end" in edit:
+            a, b = float(edit["start"]), float(edit["end"])
+            if b - a < 3:
+                raise RuntimeError("Klip minimal 3 detik")
+            range_changed = abs(a - c["start"]) > 0.05 or abs(b - c["end"]) > 0.05
+            c["start"], c["end"] = round(a, 3), round(b, 3)
+        for k in ("hook_text", "cover_text"):
+            if k in edit and edit[k] is not None:
+                c[k] = edit[k]
+                c["texts_edited"] = True
+        job.message = f"render ulang klip {idx + 1}"
+        info = dl.extract(job.url)
+        tr = load_transcript(job.url, info, job.options, api_key)
+        punctuate(tr["words"], tr["segments"])
+        workdir = dl.video_dir(info["id"])
+        ctx = {"Judul": info.get("title"), "Channel": info.get("channel"), "Kata kunci": job.options.keywords}
+        # rentang berubah → caption sosial dibuat ulang; teks hook/cover yang ada tetap dipakai
+        produce_clip(job, c, tr["words"], info, o, api_key, ctx, workdir, label=f"klip {idx + 1}",
+                     regen_social=range_changed or not c.get("hook_text"),
+                     keep_texts=True)   # hook/cover hanya berubah lewat edit user / tombol "buat ulang AI"
+        c["status"] = "done"
+    except Exception as ex:
+        c["status"], c["error"] = "error", str(ex)
+        raise
+    finally:
+        job.message = ""
+        (config.OUTPUT_DIR / job.id / "job.json").write_text(json.dumps(job.to_dict(), ensure_ascii=False, indent=2))
+
+
 def run_job(job: Job, api_key: str | None = None):
     api_key = api_key or os.getenv("OPENAI_API_KEY")
     if not api_key:
@@ -168,13 +324,16 @@ def run_job(job: Job, api_key: str | None = None):
         cb(0)
         return cb
 
-    meta = download(job.url, on_progress=stage("download", 0.0, 0.25),
-                    on_meta=lambda m: job.meta.update(m))
-    job.meta = meta
-    workdir = Path(meta["path"]).parent
+    cb = stage("download", 0.0, 0.1)
+    cb(0.3, "membaca info video")
+    info = dl.extract(job.url)
+    meta = dl.meta_of(info)
+    job.meta = {**job.meta, **meta}
+    workdir = dl.video_dir(meta["id"])
 
-    tr = transcribe(meta["path"], workdir, o.language, api_key, on_progress=stage("transcribe", 0.25, 0.5),
-                    title=meta.get("title") or "")
+    cb = stage("transcribe", 0.1, 0.5)
+    tr = load_transcript(job.url, info, o, api_key, cb)
+    job.meta["transcript"] = tr.get("source", "whisper")
 
     # kata dari Whisper tanpa tanda baca → ambil dari segmen (untuk batas kalimat & subtitle)
     punctuate(tr["words"], tr["segments"])
@@ -190,40 +349,18 @@ def run_job(job: Job, api_key: str | None = None):
     job_dir = config.OUTPUT_DIR / job.id
     job_dir.mkdir(parents=True, exist_ok=True)
     cb = stage("render", 0.6, 1.0)
+    # download HANYA bagian klip, 3 sekaligus di background selagi klip sebelumnya dirender
+    from concurrent.futures import ThreadPoolExecutor
+    pool = ThreadPoolExecutor(max_workers=3)
+    secs = [pool.submit(dl.section, job.url, info, c["start"], c["end"]) for c in clips]
     ctx = {"Judul": meta.get("title"), "Channel": meta.get("channel"), "Kata kunci": o.keywords}
     for i, c in enumerate(clips):
-        name = f"{i + 1:02d}-{_slug(c['title'])}"
-        words = [w for w in tr["words"] if w["end"] > c["start"] and w["start"] < c["end"]]
-        if o.polish and o.subtitle:
-            job.message = f"koreksi subtitle klip {i + 1}/{len(clips)}"
-            fixed = polish_words(words, ctx, api_key, cache_dir=workdir)
-            c["fixes"] = sum(1 for a, b in zip(words, fixed) if a["word"] != b["word"]) + abs(len(fixed) - len(words))
-            words = fixed
-        c["text"] = " ".join(w["word"] for w in words if c["start"] <= w["start"] < c["end"])
-        s = None
-        if o.cover or o.hook or o.captions:
-            job.message = f"caption & cover klip {i + 1}/{len(clips)}"
-            s = social.generate(c, c["text"], ctx, api_key, cache_dir=workdir)
-            if o.captions:
-                c["social"] = s
-        job.message = f"render klip {i + 1}/{len(clips)}"
-        music = audio.pick_music(f"{job.id}-{i}") if o.music else None
-        render_clip(meta["path"], job_dir / name, c, words, layout=o.layout, subtitle_style=o.subtitle,
-                    noise_reduction=o.noise_reduction, sub_words=o.sub_words,
-                    cover_text=s["cover_text"] if (s and o.cover) else None,
-                    hook_text=s["hook_text"] if (s and o.hook) else None,
-                    music=music, music_volume=o.music_volume, sfx=o.sfx,
-                    speech=speech_ranges(words, c["start"], c["end"]), active_speaker=o.active_speaker,
-                    ending=o.ending, hook_style=o.hook_style, accent=o.accent)
-        if o.captions and s:
-            (job_dir / name / "caption.txt").write_text(social.caption_txt(s), encoding="utf-8")
-        if (job_dir / name / "cover.jpg").exists():
-            c["cover"] = f"{job.id}/{name}/cover.jpg"
-        c["dir"] = name
-        c["file"] = f"{job.id}/{name}/clip.mp4"
-        c["thumb"] = f"{job.id}/{name}/thumb.jpg"
+        c["dir"] = f"{i + 1:02d}-{_slug(c['title'])}"
+        produce_clip(job, c, tr["words"], info, o, api_key, ctx, workdir, secs[i],
+                     label=f"klip {i + 1}/{len(clips)}")
         job.clips.append(c)
         cb((i + 1) / len(clips))
 
+    pool.shutdown(wait=False)
     job.stage, job.status, job.progress, job.message = "done", "done", 1.0, ""
     (job_dir / "job.json").write_text(json.dumps(job.to_dict(), ensure_ascii=False, indent=2))

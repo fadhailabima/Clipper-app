@@ -3,18 +3,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, loadKey, saveKey, type Job, type Options, type Plan, type Probe } from "../lib/engine";
 import { ClipModal, JobCard } from "../components/jobs";
-import { Chips, Icon, OpeningPreview, Section, Seg, Swatches, ToggleRow, fmt } from "../components/ui";
+import { Chips, HOOK_STYLES, Icon, OpeningPreview, SUB_STYLES, Section, Seg, StyleGallery, Swatches, ToggleRow, fmt } from "../components/ui";
 
 const DEFAULT: Options = {
-  duration: "30-60", count: 8, style: "auto", language: "id", subtitle: "bold_pop", sub_words: 0, polish: true, refine: true, ending: "fade",
+  duration: "30-60", count: 8, style: "auto", language: "id", transcript: "auto", hook_pos: "middle", subtitle: "bold_pop", sub_words: 0, polish: true, refine: true, ending: "fade",
   cover: true, hook: true, hook_style: "bar", accent: "lime", captions: true, sfx: true, music: false, music_volume: 0.2, active_speaker: true,
   layout: "auto", noise_reduction: false, keywords: "", quality: false, learn: true,
 };
 
 const STYLES = [["auto", "Otomatis"], ["funny", "Lucu"], ["educational", "Edukatif"],
   ["opinion", "Opini"], ["emotional", "Emosional"], ["motivation", "Motivasi"]];
-const SUBS = [["bold_pop", "Bold Pop"], ["karaoke", "Karaoke"], ["clean_minimal", "Clean Minimal"],
-  ["boxed", "Boxed"], ["emoji_accent", "Emoji Accent"], ["none", "Tanpa"]];
+const SUBS = SUB_STYLES;
+const ACCENT_SUBS = new Set(["pill", "punch", "word_pop", "neon", "editorial"]);
 const LAYOUTS = [["auto", "Auto"], ["split", "Split"], ["reaction", "Stream"], ["blur", "Blur"], ["crop", "Crop"], ["16:9", "16:9"]];
 const LAYOUT_HINT: Record<string, string> = {
   auto: "Kamera ikut wajah, zoom di shot lebar, potong per pergantian kamera.",
@@ -30,12 +30,18 @@ const ENDING_HINT: Record<string, string> = {
   soft: "Hanya suara yang memudar, gambar tetap. Enak untuk klip yang di-loop TikTok.",
   cut: "Langsung berhenti setelah kalimat terakhir.",
 };
-const HOOK_STYLES = [["bar", "Garis aksen"], ["highlight", "Highlight"], ["box", "Kotak atas"]];
 const HOOK_HINT: Record<string, string> = {
   bar: "Garis warna di kiri, judul 2 baris: putih + warna aksen. Teks meluncur dari balik garis.",
   highlight: "Baris kedua di atas blok warna aksen yang tersapu dari kiri.",
+  tape: "Tiap baris di pita warna yang miring bergantian, menghentak masuk.",
+  stamp: "Cap merah miring, huruf kapital tegas. Cocok untuk drama/kontroversi.",
+  ticker: "Label kecil + band warna selebar layar yang meluncur dari kanan, gaya berita.",
+  neon: "Teks bercahaya warna aksen dengan efek kedip menyala.",
+  serif: "Serif miring gaya editorial, garis tipis tumbuh di bawah. Cocok untuk kutipan.",
+  sticker: "Label putih teks gelap, sedikit miring dengan bayangan.",
   box: "Kotak gelap di atas layar, huruf kapital, efek pop.",
 };
+const HOOK_POS = [["middle", "Tengah"], ["top", "Atas"]];
 const LANGS = [["id", "Indonesia"], ["en", "Inggris"], ["mixed", "Campuran"]];
 const PRESETS = [["15-30", "15–30s"], ["30-60", "30–60s"], ["60-90", "60–90s"], ["custom", "Custom"]];
 const WORDS = [["0", "Auto"], ["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"], ["5", "5"], ["6", "6"]];
@@ -148,11 +154,11 @@ export default function Home() {
   // estimasi biaya & waktu
   useEffect(() => {
     if (!probe) { setEst(null); return; }
-    const t = setTimeout(() => api.plan(probe.duration, opt.duration, opt)
+    const t = setTimeout(() => api.plan(probe.duration, opt.duration, opt, !!probe.captions?.available)
       .then((p) => setEst(p.estimate ?? null)).catch(() => {}), 300);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [probe?.id, opt.duration, opt.count, opt.quality, opt.polish, opt.refine, opt.subtitle, opt.cover, opt.hook, opt.captions]);
+  }, [probe?.id, opt.duration, opt.count, opt.quality, opt.polish, opt.refine, opt.subtitle, opt.cover, opt.hook, opt.captions, opt.transcript]);
 
   const setCount = (n: number) => { set("count", Math.max(1, Math.min(30, n))); setCountTouched(true); };
   const toggleSect = (k: string) => setOpenSect((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
@@ -186,12 +192,12 @@ export default function Home() {
     cover: [opt.cover && "Cover", opt.hook && `Opening ${label(HOOK_STYLES, opt.hook_style).toLowerCase()}`, opt.captions && "Caption"].filter(Boolean).join(" · ") || "Semua mati",
     audio: ["−14 LUFS", opt.noise_reduction && "noise reduction", opt.sfx && "SFX",
       opt.music && `musik ${Math.round(opt.music_volume * 100)}%`].filter(Boolean).join(" · "),
-    ai: (opt.quality ? "Mode Kualitas" : "Standar") + (opt.learn ? " · belajar dari views" : ""),
+    ai: (opt.transcript === "whisper" ? "Whisper" : "Caption YouTube") + " · " + (opt.quality ? "Mode Kualitas" : "Standar") + (opt.learn ? " · belajar dari views" : ""),
   }), [opt, plan, clipMode, manualDuration]);
 
   const modalJob = modal ? jobs.find((j) => j.id === modal.job) : undefined;
 
-  if (!ready) return <div className="boot"><div className="spinner" /><div>Menyalakan engine…</div></div>;
+  if (!ready) return <div className="boot"><div className="spinner" /><div>Menyalakan engine</div></div>;
 
   const cta = !hasKey ? { text: "Isi API key dulu", act: () => setShowKey(true), dis: false }
     : !probe ? { text: busy ? "Membaca video…" : "Scan link dulu", act: () => {}, dis: true }
@@ -200,26 +206,26 @@ export default function Home() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand"><span className="logo"><Icon name="scissors" size={15} /></span>Clipper</div>
+        <div className="brand"><span className="mark" aria-hidden="true" /><span className="word">CLIPPER</span></div>
         <div className="right">
-          <span className="chip"><span className="dot" />Engine siap</span>
-          <button className="chip" onClick={() => setShowKey(true)}>
-            <span className={`dot ${hasKey ? "" : "off"}`} /><Icon name="key" size={13} />{hasKey ? "API key tersimpan" : "Set API key"}
+          <span className="status"><span className="dot" />ENGINE</span>
+          <button className="keybtn" onClick={() => setShowKey(true)}>
+            <span className={`dot ${hasKey ? "" : "off"}`} />{hasKey ? "OpenAI key" : "Set OpenAI key"}
           </button>
         </div>
       </header>
 
       <div className="body">
         <main className="main">
-          <div className="card composer">
+          <section className="intake">
             <div className="urlbar">
               <div className="field">
-                <Icon name="link" />
-                <input placeholder="Tempel link YouTube…" value={url} autoFocus
+                <span className="src">YOUTUBE</span>
+                <input placeholder="Tempel link video…" value={url} autoFocus
                   onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => e.key === "Enter" && doProbe()} />
               </div>
               <button className="primary" disabled={!url.trim() || busy} onClick={doProbe}>
-                {busy ? <><span className="spinner" style={{ width: 14, height: 14 }} />Membaca</> : "Scan"}
+                {busy ? <><span className="spinner" style={{ width: 13, height: 13 }} />Membaca</> : <>Scan<kbd>↵</kbd></>}
               </button>
             </div>
             {err && <div className="err">{err}</div>}
@@ -227,27 +233,35 @@ export default function Home() {
               <div className="probe">
                 {probe.thumbnail ? <img src={probe.thumbnail} alt="" /> : <div />}
                 <div style={{ minWidth: 0 }}>
+                  <div className="lbl" style={{ marginBottom: 4 }}>{probe.channel}</div>
                   <div className="ptitle">{probe.title}</div>
-                  <div className="pmeta">{probe.channel} · {fmt(probe.duration)}</div>
-                  {plan && <div className="prec"><Icon name="spark" size={13} />{plan.count} klip × {plan.min}–{plan.max} detik</div>}
+                  <div className="facts">
+                    <div><span className="lbl">Durasi</span><b className="tc">{fmt(probe.duration)}</b></div>
+                    <div><span className="lbl">Rencana</span><b className="tc">{plan ? `${opt.count} × ${plan.min}–${plan.max}s` : "—"}</b></div>
+                    <div><span className="lbl">Transkrip</span>
+                      {probe.captions?.available && opt.transcript !== "whisper"
+                        ? <b className="ok" title="Diambil dari caption YouTube: gratis & instan">Caption YouTube{probe.captions.kind === "manual" ? " · manual" : ""}</b>
+                        : <b className="warn" title="Hanya audio yang didownload untuk Whisper">Whisper{probe.captions?.available ? " (dipilih)" : " · tanpa caption"}</b>}
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
-          </div>
+          </section>
 
           {jobs.length === 0 && !probe && (
-            <div className="card empty">
-              <h2>Ubah video panjang jadi klip vertikal</h2>
-              <div className="muted">Lengkap dengan subtitle, cover, dan caption siap upload.</div>
-              <div className="steps">
-                <div className="step"><div className="num">1</div><b>Tempel link</b><span className="muted small">Link YouTube publik, lalu klik Scan.</span></div>
-                <div className="step"><div className="num">2</div><b>Atur opsi</b><span className="muted small">Jumlah klip sudah direkomendasikan. Ubah kalau perlu.</span></div>
-                <div className="step"><div className="num">3</div><b>Dapat klip</b><span className="muted small">Klip 9:16 + caption TikTok &amp; YouTube Shorts.</span></div>
-              </div>
+            <div className="slate">
+              <h1 className="display">Satu video panjang.<br /><em>Sepuluh klip</em> siap posting.</h1>
+              <p>Clipper membaca transkrip, memilih momen terkuat, lalu memotongnya jadi 9:16 lengkap dengan opening title, subtitle, dan caption. Hanya bagian yang dipakai yang didownload.</p>
+              <ol className="ruler">
+                <li><span className="tc">00:00</span><b>Tempel link</b><span className="d">Video YouTube publik, lalu Scan.</span></li>
+                <li><span className="tc">00:05</span><b>Atur di Inspector</b><span className="d">Jumlah &amp; durasi sudah direkomendasikan.</span></li>
+                <li><span className="tc">±03:00</span><b>Edit &amp; ekspor</b><span className="d">Geser rentang, ganti hook, render ulang per klip.</span></li>
+              </ol>
             </div>
           )}
 
-          {jobs.length > 0 && <div className="sechead"><h3>Hasil</h3><span className="muted small">{jobs.length} video</span></div>}
+          {jobs.length > 0 && <div className="sechead"><span className="lbl" style={{ color: "var(--ink)" }}>Hasil</span><span className="lbl">{jobs.length} video</span></div>}
           {jobs.map((j, i) => (
             <JobCard key={j.id} job={j}
               open={toggled[j.id] ?? i === 0}
@@ -326,7 +340,11 @@ export default function Home() {
             </Section>
 
             <Section title="Subtitle" summary={sum.subtitle} open={openSect.has("subtitle")} onToggle={() => toggleSect("subtitle")}>
-              <Chips items={SUBS} value={opt.subtitle ?? "none"} onChange={(v) => set("subtitle", v)} />
+              <StyleGallery kind="sub" value={opt.subtitle ?? "none"} accent={opt.accent} onChange={(v) => set("subtitle", v)} />
+              {opt.subtitle && ACCENT_SUBS.has(opt.subtitle) && (
+                <div><div className="field-l">Warna sorotan <span className="muted">sama dengan opening title</span></div>
+                  <Swatches value={opt.accent} onChange={(v) => set("accent", v)} /></div>
+              )}
               {opt.subtitle !== "none" && <>
                 <div><div className="field-l">Kata per baris</div><Seg items={WORDS} value={String(opt.sub_words)} onChange={(v) => set("sub_words", Number(v))} /></div>
                 <ToggleRow title="Koreksi ejaan (AI)" on={opt.polish} onChange={(v) => set("polish", v)}
@@ -339,16 +357,18 @@ export default function Home() {
                 hint="0,5 detik pertama: frame terbaik + judul besar. Bisa dipilih jadi cover di TikTok/Shorts." />
               <ToggleRow title="Opening title" on={opt.hook} onChange={(v) => set("hook", v)}
                 hint="Judul pemancing 2 baris yang dibuat AI, tampil ±3 detik di awal klip." />
-              {opt.hook && (
+              {opt.hook && <>
                 <div className="op-row">
-                  <OpeningPreview style={opt.hook_style} accent={opt.accent} />
-                  <div style={{ display: "grid", gap: 10, minWidth: 0 }}>
-                    <Chips items={HOOK_STYLES} value={opt.hook_style} onChange={(v) => set("hook_style", v as Options["hook_style"])} />
-                    {opt.hook_style !== "box" && <Swatches value={opt.accent} onChange={(v) => set("accent", v)} />}
+                  <OpeningPreview style={opt.hook_style} accent={opt.accent} pos={opt.hook_pos} />
+                  <div style={{ display: "grid", gap: 10, minWidth: 0, alignContent: "start" }}>
+                    <div className="field-l" style={{ marginBottom: -4 }}>{HOOK_STYLES.find(([k]) => k === opt.hook_style)?.[1]}</div>
                     <div className="hint" style={{ marginTop: 0 }}>{HOOK_HINT[opt.hook_style]}</div>
+                    {!["box", "stamp", "sticker"].includes(opt.hook_style) && <Swatches value={opt.accent} onChange={(v) => set("accent", v)} />}
+                    {opt.hook_style !== "box" && <Seg items={HOOK_POS} value={opt.hook_pos} onChange={(v) => set("hook_pos", v as Options["hook_pos"])} />}
                   </div>
                 </div>
-              )}
+                <StyleGallery kind="hook" value={opt.hook_style} accent={opt.accent} onChange={(v) => set("hook_style", v)} />
+              </>}
               <ToggleRow title="Caption otomatis" on={opt.captions} onChange={(v) => set("captions", v)}
                 hint="TikTok (caption + hashtag) & YouTube Shorts (judul, deskripsi, tag)." />
             </Section>
@@ -375,6 +395,8 @@ export default function Home() {
             </Section>
 
             <Section title="AI" summary={sum.ai} open={openSect.has("ai")} onToggle={() => toggleSect("ai")}>
+              <ToggleRow title="Pakai caption YouTube" on={opt.transcript !== "whisper"} onChange={(v) => set("transcript", v ? "auto" : "whisper")}
+                hint="Transkrip diambil dari caption YouTube (gratis, beberapa detik). Whisper hanya dipakai kalau caption tidak ada. Matikan kalau caption videonya jelek." />
               <ToggleRow title="Mode Kualitas" on={opt.quality} onChange={(v) => set("quality", v)}
                 hint="Model besar menilai ulang kandidat momen. Lebih akurat, biaya lebih tinggi." />
               <ToggleRow title="Belajar dari performa" on={opt.learn} onChange={(v) => set("learn", v)}
@@ -384,11 +406,11 @@ export default function Home() {
 
           <div className="foot">
             <div className="est">
-              <span>Estimasi biaya <b>{est ? `$${est.cost_usd.toFixed(2)}` : "—"}</b></span>
-              <span>Waktu <b>{est ? `±${est.minutes} mnt` : "—"}</b></span>
+              <span>Biaya<b>{est ? `$${est.cost_usd.toFixed(2)}` : "—"}</b></span>
+              <span>Waktu<b>{est ? `±${est.minutes} mnt` : "—"}</b></span>
             </div>
             <button className="primary cta" disabled={cta.dis} onClick={cta.act}>
-              {probe && hasKey && <Icon name="scissors" size={15} />}{cta.text}
+              {cta.text}
             </button>
           </div>
         </aside>

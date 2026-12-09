@@ -107,30 +107,34 @@ def render_clip(source: str, out_dir: Path, clip: dict, words: list[dict], *,
                 cover_text: str | None = None, hook_text: str | None = None,
                 music: Path | None = None, music_volume: float = 0.2, sfx: bool = True,
                 speech: list[tuple[float, float]] | None = None, active_speaker: bool = True,
-                ending: str = "fade", hook_style: str = "bar", accent: str = "lime") -> Path:
+                ending: str = "fade", hook_style: str = "bar", accent: str = "lime",
+                src_offset: float = 0.0, hook_pos: str = "middle") -> Path:
     """Render 2 tahap:
       1. base.mp4  — reframe (face tracking) + audio mentah, tanpa subtitle (bitrate tinggi)
       2. clip.mp4  — base + subtitle + teks hook + cover di awal + musik/SFX + loudnorm
-    speech: rentang waktu (relatif klip) yang berisi suara orang, untuk active speaker."""
+    speech: rentang waktu (relatif klip) yang berisi suara orang, untuk active speaker.
+    src_offset: kalau source hanya potongan video, detik di video asli yang = t0 file potongan.
+    clip["start"/"end"] & words tetap memakai waktu video asli."""
     from . import audio, opening
     from .cover import make_cover
 
     out_dir.mkdir(parents=True, exist_ok=True)
     start, end = clip["start"], clip["end"]
     dur = end - start
+    s0, s1 = start - src_offset, end - src_offset     # posisi klip di file source
 
     # ---- tahap 1: base ----
     chain, track_info = (None, {})
     if layout == "reaction":
-        chain, track_info = _reaction_chain(source, start, end)
+        chain, track_info = _reaction_chain(source, s0, s1)
         if chain is None:   # tidak ada facecam → ikuti wajah seperti layout auto
-            chain, more = _tracking_chain(source, start, end, "auto", out_dir, speech, active_speaker)
+            chain, more = _tracking_chain(source, s0, s1, "auto", out_dir, speech, active_speaker)
             track_info.update(more)
     elif layout in ("auto", "split"):
-        chain, track_info = _tracking_chain(source, start, end, layout, out_dir, speech, active_speaker)
+        chain, track_info = _tracking_chain(source, s0, s1, layout, out_dir, speech, active_speaker)
     clip["track"] = track_info
     ffmpeg.run([
-        "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", str(Path(source).resolve()),
+        "-ss", f"{s0:.3f}", "-t", f"{dur:.3f}", "-i", str(Path(source).resolve()),
         "-filter_complex", _video_filter(layout, None, chain),
         "-map", "[vout]", "-map", "0:a:0?",
         *ffmpeg.video_encoder_args(intermediate=True),
@@ -156,7 +160,7 @@ def render_clip(source: str, out_dir: Path, clip: dict, words: list[dict], *,
     if subtitle_style or hook:
         write_ass(out_dir / "subs.ass", words if subtitle_style else [], start, end,
                   subtitle_style or "bold_pop", max_words=sub_words or None, hook=hook,
-                  hook_style=hook_style, accent=accent)
+                  hook_style=hook_style, accent=accent, hook_pos=hook_pos)
         subs = "subs.ass"  # path relatif (cwd=out_dir) supaya aman dari escaping filtergraph
 
     # ---- tahap 2: final ----

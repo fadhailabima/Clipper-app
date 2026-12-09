@@ -10,10 +10,11 @@ app/                 Tauri + Next.js
 engine/
   main.py            entry: `serve` (API) / `run` (CLI)
   clipper/
-    download.py      yt-dlp (maks 1080p, cache per video id)
-    transcribe.py    whisper-1 + word timestamps, auto-chunk > 24 MB
+    download.py      yt-dlp: info video, download HANYA bagian klip (download_ranges, akurat per frame), audio-only untuk Whisper
+    ytcaptions.py    transkrip dari caption YouTube (json3, timing per kata) — gratis & instan
+    transcribe.py    fallback: whisper-1 + word timestamps, auto-chunk > 24 MB
     moments.py       LLM pilih momen (Structured Outputs) + snap ke batas kata + rerank (Mode Kualitas)
-    subtitles.py     generate .ASS: bold_pop, karaoke, clean_minimal, boxed
+    subtitles.py     generate .ASS: bold_pop, pill, punch, word_pop, neon, editorial, karaoke, clean_minimal, boxed
     facetrack.py     Auto Focus: YuNet face detection, deteksi cut, kamera halus, split 2 wajah
     reaction.py      layout Stream: deteksi kotak facecam (wajah diam + garis tepi statis) → facecam atas, gameplay bawah
     render.py        9:16 (auto/split/reaction/crop/blur/16:9) + subtitle + loudnorm −14 LUFS + noise reduction
@@ -21,10 +22,10 @@ engine/
     plan.py          rekomendasi jumlah & durasi klip dari panjang video
     polish.py        koreksi ejaan subtitle per klip (LLM), timing kata tetap sinkron
     social.py        teks cover & hook + caption TikTok / YouTube Shorts per klip (LLM)
-    opening.py       opening title animasi: bar (garis aksen + 2 warna) / highlight / box
+    opening.py       opening title animasi: bar, highlight, tape, stamp, ticker, neon, serif, sticker, box
     cover.py         pilih frame terbaik (wajah besar & tajam) + judul besar → cover.png/jpg
     audio.py         SFX sintetis (whoosh, pop) + musik latar dengan auto-duck (sidechaincompress)
-    server.py        FastAPI :8765
+    server.py        FastAPI :8765 (+ render ulang per klip, transkrip sekitar klip, saran hook AI)
 scripts/build-sidecar.sh
 ```
 
