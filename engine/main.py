@@ -46,10 +46,13 @@ def main():
     r.add_argument("--style", default="auto")
     r.add_argument("--language", default="id", choices=["id", "en", "mixed"])
     r.add_argument("--subtitle", default="bold_pop")
-    r.add_argument("--layout", default="auto")
+    r.add_argument("--layout", default="auto", help="auto|split|reaction (streaming game)|blur|crop|16:9")
     r.add_argument("--keywords", default="")
     r.add_argument("--quality", action="store_true")
     r.add_argument("--noise", action="store_true")
+    r.add_argument("--hook-style", default="bar", choices=["bar", "highlight", "box"],
+                   help="gaya opening title (default: bar = garis aksen + 2 warna)")
+    r.add_argument("--accent", default="lime", help="warna aksen: lime|yellow|cyan|pink|orange atau hex #RRGGBB")
 
     a = ap.parse_args()
 
@@ -72,7 +75,8 @@ def main():
     opts = Options(duration=duration, count=count, style=a.style, language=a.language,
                    sub_words=a.sub_words, polish=not a.no_polish,
                    subtitle=None if a.subtitle == "none" else a.subtitle, layout=a.layout,
-                   keywords=a.keywords, quality=a.quality, noise_reduction=a.noise)
+                   keywords=a.keywords, quality=a.quality, noise_reduction=a.noise,
+                   hook_style=a.hook_style, accent=a.accent)
     job = Job(url=a.url, options=opts)
 
     def progress():

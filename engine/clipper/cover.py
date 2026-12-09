@@ -11,6 +11,7 @@ import numpy as np
 
 from . import ffmpeg
 from .config import assets_dir, find_bin
+from .opening import ass_color
 
 W, H = 1080, 1920
 YELLOW, WHITE = "&H0000E6FF", "&H00FFFFFF"
@@ -51,13 +52,14 @@ def best_frame_time(video: Path, dur: float) -> float:
     return best_t
 
 
-def _ass_text(text: str) -> str:
-    """'Modal **300 Ribu** Ikut' → teks ASS dengan kata bertanda berwarna kuning."""
+def _ass_text(text: str, color: str = YELLOW) -> str:
+    """'Modal **300 Ribu** Ikut' → teks ASS dengan kata bertanda berwarna aksen."""
     text = text.replace("\\", "").replace("{", "(").replace("}", ")").upper()
-    return re.sub(r"\*\*(.+?)\*\*", lambda m: f"{{\\c{YELLOW}}}{m.group(1)}{{\\c{WHITE}}}", text).replace("*", "")
+    return re.sub(r"\*\*(.+?)\*\*", lambda m: f"{{\\c{color}}}{m.group(1)}{{\\c{WHITE}}}", text).replace("*", "")
 
 
-def _cover_ass(text: str) -> str:
+def _cover_ass(text: str, accent: str | None = None) -> str:
+    color = ass_color(accent) if accent else YELLOW
     return f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
@@ -71,14 +73,14 @@ Style: Cover,Arial Black,118,{WHITE},{WHITE},&H00000000,&H64000000,-1,0,0,0,100,
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-Dialogue: 0,0:00:00.00,0:00:10.00,Cover,,0,0,0,,{{\\pos(540,1260)}}{_ass_text(text)}
+Dialogue: 0,0:00:00.00,0:00:10.00,Cover,,0,0,0,,{{\\pos(540,1260)}}{_ass_text(text, color)}
 """
 
 
-def make_cover(base: Path, out_dir: Path, text: str, dur: float) -> float:
+def make_cover(base: Path, out_dir: Path, text: str, dur: float, accent: str | None = None) -> float:
     """Tulis cover.png & cover.jpg di out_dir. Return waktu frame yang dipakai."""
     t = best_frame_time(base, dur)
-    (out_dir / "cover.ass").write_text(_cover_ass(text), encoding="utf-8")
+    (out_dir / "cover.ass").write_text(_cover_ass(text, accent), encoding="utf-8")
     from .osutil import fontsdir_opt
     ass = "ass=cover.ass" + fontsdir_opt(assets_dir() / "fonts")
     # gradasi hitam halus dari ±42% tinggi ke bawah (maks ±60% gelap) supaya teks terbaca.

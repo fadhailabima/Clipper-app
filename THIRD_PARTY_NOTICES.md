@@ -26,6 +26,11 @@ the matching build script and source tarball.
 - FastAPI, Uvicorn, Pydantic: MIT / BSD
 - OpenAI Python SDK: Apache 2.0
 
+## Font
+- Poppins ExtraBold (`engine/assets/fonts`, `app/public/fonts`): SIL Open Font License 1.1.
+  Copyright 2020 The Poppins Project Authors. https://github.com/itfoundry/Poppins
+  License text: `engine/assets/fonts/OFL-Poppins.txt`
+
 ## Model
 - YuNet face detection (`face_detection_yunet_2023mar.onnx`): MIT.
   https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet

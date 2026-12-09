@@ -15,11 +15,13 @@ engine/
     moments.py       LLM pilih momen (Structured Outputs) + snap ke batas kata + rerank (Mode Kualitas)
     subtitles.py     generate .ASS: bold_pop, karaoke, clean_minimal, boxed
     facetrack.py     Auto Focus: YuNet face detection, deteksi cut, kamera halus, split 2 wajah
-    render.py        9:16 (auto/split/crop/blur/16:9) + subtitle + loudnorm −14 LUFS + noise reduction
+    reaction.py      layout Stream: deteksi kotak facecam (wajah diam + garis tepi statis) → facecam atas, gameplay bawah
+    render.py        9:16 (auto/split/reaction/crop/blur/16:9) + subtitle + loudnorm −14 LUFS + noise reduction
     pipeline.py      orkestrasi job, estimasi biaya, data performa
     plan.py          rekomendasi jumlah & durasi klip dari panjang video
     polish.py        koreksi ejaan subtitle per klip (LLM), timing kata tetap sinkron
     social.py        teks cover & hook + caption TikTok / YouTube Shorts per klip (LLM)
+    opening.py       opening title animasi: bar (garis aksen + 2 warna) / highlight / box
     cover.py         pilih frame terbaik (wajah besar & tajam) + judul besar → cover.png/jpg
     audio.py         SFX sintetis (whoosh, pop) + musik latar dengan auto-duck (sidechaincompress)
     server.py        FastAPI :8765

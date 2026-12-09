@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, loadKey, saveKey, type Job, type Options, type Plan, type Probe } from "../lib/engine";
 import { ClipModal, JobCard } from "../components/jobs";
-import { Chips, Icon, Section, Seg, ToggleRow, fmt } from "../components/ui";
+import { Chips, Icon, OpeningPreview, Section, Seg, Swatches, ToggleRow, fmt } from "../components/ui";
 
 const DEFAULT: Options = {
   duration: "30-60", count: 8, style: "auto", language: "id", subtitle: "bold_pop", sub_words: 0, polish: true, refine: true, ending: "fade",
-  cover: true, hook: true, captions: true, sfx: true, music: false, music_volume: 0.2, active_speaker: true,
+  cover: true, hook: true, hook_style: "bar", accent: "lime", captions: true, sfx: true, music: false, music_volume: 0.2, active_speaker: true,
   layout: "auto", noise_reduction: false, keywords: "", quality: false, learn: true,
 };
 
@@ -15,10 +15,11 @@ const STYLES = [["auto", "Otomatis"], ["funny", "Lucu"], ["educational", "Edukat
   ["opinion", "Opini"], ["emotional", "Emosional"], ["motivation", "Motivasi"]];
 const SUBS = [["bold_pop", "Bold Pop"], ["karaoke", "Karaoke"], ["clean_minimal", "Clean Minimal"],
   ["boxed", "Boxed"], ["emoji_accent", "Emoji Accent"], ["none", "Tanpa"]];
-const LAYOUTS = [["auto", "Auto"], ["split", "Split"], ["blur", "Blur"], ["crop", "Crop"], ["16:9", "16:9"]];
+const LAYOUTS = [["auto", "Auto"], ["split", "Split"], ["reaction", "Stream"], ["blur", "Blur"], ["crop", "Crop"], ["16:9", "16:9"]];
 const LAYOUT_HINT: Record<string, string> = {
   auto: "Kamera ikut wajah, zoom di shot lebar, potong per pergantian kamera.",
   split: "Dua pembicara atas-bawah. Otomatis balik ke 1 wajah di shot close-up.",
+  reaction: "Untuk klip streaming game: facecam terdeteksi otomatis → di atas, gameplay di bawah. Tanpa facecam, ikut Auto.",
   blur: "Video utuh di tengah dengan background blur.",
   crop: "Potong bagian tengah 9:16.",
   "16:9": "Video utuh dengan bar hitam atas-bawah.",
@@ -28,6 +29,12 @@ const ENDING_HINT: Record<string, string> = {
   fade: "Ada jeda napas setelah kalimat terakhir, lalu gambar & suara memudar ke hitam.",
   soft: "Hanya suara yang memudar, gambar tetap. Enak untuk klip yang di-loop TikTok.",
   cut: "Langsung berhenti setelah kalimat terakhir.",
+};
+const HOOK_STYLES = [["bar", "Garis aksen"], ["highlight", "Highlight"], ["box", "Kotak atas"]];
+const HOOK_HINT: Record<string, string> = {
+  bar: "Garis warna di kiri, judul 2 baris: putih + warna aksen. Teks meluncur dari balik garis.",
+  highlight: "Baris kedua di atas blok warna aksen yang tersapu dari kiri.",
+  box: "Kotak gelap di atas layar, huruf kapital, efek pop.",
 };
 const LANGS = [["id", "Indonesia"], ["en", "Inggris"], ["mixed", "Campuran"]];
 const PRESETS = [["15-30", "15–30s"], ["30-60", "30–60s"], ["60-90", "60–90s"], ["custom", "Custom"]];
@@ -176,7 +183,7 @@ export default function Home() {
       + ` · penutup ${label(ENDINGS, opt.ending).toLowerCase()}`,
     subtitle: opt.subtitle === "none" ? "Tanpa subtitle"
       : `${label(SUBS, opt.subtitle ?? "none")} · ${opt.sub_words ? `${opt.sub_words} kata` : "kata auto"}${opt.polish ? " · koreksi AI" : ""}`,
-    cover: [opt.cover && "Cover", opt.hook && "Hook", opt.captions && "Caption"].filter(Boolean).join(" · ") || "Semua mati",
+    cover: [opt.cover && "Cover", opt.hook && `Opening ${label(HOOK_STYLES, opt.hook_style).toLowerCase()}`, opt.captions && "Caption"].filter(Boolean).join(" · ") || "Semua mati",
     audio: ["−14 LUFS", opt.noise_reduction && "noise reduction", opt.sfx && "SFX",
       opt.music && `musik ${Math.round(opt.music_volume * 100)}%`].filter(Boolean).join(" · "),
     ai: (opt.quality ? "Mode Kualitas" : "Standar") + (opt.learn ? " · belajar dari views" : ""),
@@ -304,7 +311,7 @@ export default function Home() {
 
             <Section title="Tampilan video" summary={sum.tampilan} open={openSect.has("tampilan")} onToggle={() => toggleSect("tampilan")}>
               <div>
-                <Seg items={LAYOUTS} value={opt.layout} onChange={(v) => set("layout", v)} />
+                <Chips items={LAYOUTS} value={opt.layout} onChange={(v) => set("layout", v)} cols={3} />
                 <div className="hint">{LAYOUT_HINT[opt.layout]}</div>
               </div>
               <div>
@@ -330,8 +337,18 @@ export default function Home() {
             <Section title="Cover & caption" summary={sum.cover} open={openSect.has("cover")} onToggle={() => toggleSect("cover")}>
               <ToggleRow title="Cover di awal" on={opt.cover} onChange={(v) => set("cover", v)}
                 hint="0,5 detik pertama: frame terbaik + judul besar. Bisa dipilih jadi cover di TikTok/Shorts." />
-              <ToggleRow title="Teks hook" on={opt.hook} onChange={(v) => set("hook", v)}
-                hint="Kalimat pemancing di atas layar sampai detik ke-3." />
+              <ToggleRow title="Opening title" on={opt.hook} onChange={(v) => set("hook", v)}
+                hint="Judul pemancing 2 baris yang dibuat AI, tampil ±3 detik di awal klip." />
+              {opt.hook && (
+                <div className="op-row">
+                  <OpeningPreview style={opt.hook_style} accent={opt.accent} />
+                  <div style={{ display: "grid", gap: 10, minWidth: 0 }}>
+                    <Chips items={HOOK_STYLES} value={opt.hook_style} onChange={(v) => set("hook_style", v as Options["hook_style"])} />
+                    {opt.hook_style !== "box" && <Swatches value={opt.accent} onChange={(v) => set("accent", v)} />}
+                    <div className="hint" style={{ marginTop: 0 }}>{HOOK_HINT[opt.hook_style]}</div>
+                  </div>
+                </div>
+              )}
               <ToggleRow title="Caption otomatis" on={opt.captions} onChange={(v) => set("captions", v)}
                 hint="TikTok (caption + hashtag) & YouTube Shorts (judul, deskripsi, tag)." />
             </Section>
@@ -340,7 +357,7 @@ export default function Home() {
               <ToggleRow title="Noise reduction" on={opt.noise_reduction} onChange={(v) => set("noise_reduction", v)}
                 hint="Redam desis dan dengung ringan." />
               <ToggleRow title="Efek suara" on={opt.sfx} onChange={(v) => set("sfx", v)}
-                hint="“Whoosh” saat cover berganti, “pop” saat teks hook muncul." />
+                hint="“Whoosh” saat cover berganti, “swipe”/“pop” saat opening title muncul." />
               <ToggleRow title="Musik latar" on={opt.music} onChange={(v) => set("music", v)}
                 hint={music ? (music.tracks.length ? `${music.tracks.length} lagu di folder musik · otomatis mengecil saat ada yang bicara`
                   : "Folder musik masih kosong. Isi dengan musik bebas royalti milikmu.") : "…"} />

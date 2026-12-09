@@ -11,7 +11,7 @@ from .download import download
 from .render import render_clip
 from .moments import select_clips
 from .plan import parse_range
-from . import audio, social
+from . import audio, opening, social
 from .boundaries import punctuate
 from .polish import polish_words
 from .transcribe import transcribe
@@ -31,13 +31,15 @@ class Options:
     refine: bool = True              # AI merapikan awal & akhir tiap klip (penutup tuntas)
     ending: str = "fade"             # penutup: fade (hitam) | soft (suara saja) | cut
     cover: bool = True               # cover (frame terbaik + judul) di 0.5 dtk awal
-    hook: bool = True                # teks hook di atas layar sampai detik ke-3
+    hook: bool = True                # opening title (teks hook) di detik-detik awal
+    hook_style: str = "bar"          # bar (garis aksen + 2 warna) | highlight (blok warna) | box (kotak atas)
+    accent: str = "lime"             # warna aksen opening title & kata penting di cover
     captions: bool = True            # caption TikTok + judul/deskripsi/tag YouTube Shorts
     sfx: bool = True                 # whoosh di transisi cover, pop saat hook muncul
     music: bool = False              # musik latar dari ~/Movies/Clipper/music (auto-duck)
     music_volume: float = 0.2
     active_speaker: bool = True      # (beta) kamera ikut orang yang sedang bicara
-    layout: str = "auto"             # auto|split|blur|crop|16:9
+    layout: str = "auto"             # auto|split|reaction|blur|crop|16:9
     noise_reduction: bool = False
     keywords: str = ""
     quality: bool = False
@@ -52,6 +54,10 @@ class Options:
         o.duration = f"{a}-{b}"
         o.sub_words = max(0, min(8, int(o.sub_words or 0)))
         o.music_volume = max(0.02, min(1.0, float(o.music_volume)))
+        if o.hook_style not in opening.HOOK_STYLES:
+            o.hook_style = "bar"
+        if o.accent not in opening.ACCENTS:
+            o.accent = opening.accent_rgb(o.accent)   # hex bebas, atau fallback ke lime
         return o
 
 
@@ -208,7 +214,7 @@ def run_job(job: Job, api_key: str | None = None):
                     hook_text=s["hook_text"] if (s and o.hook) else None,
                     music=music, music_volume=o.music_volume, sfx=o.sfx,
                     speech=speech_ranges(words, c["start"], c["end"]), active_speaker=o.active_speaker,
-                    ending=o.ending)
+                    ending=o.ending, hook_style=o.hook_style, accent=o.accent)
         if o.captions and s:
             (job_dir / name / "caption.txt").write_text(social.caption_txt(s), encoding="utf-8")
         if (job_dir / name / "cover.jpg").exists():

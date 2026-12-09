@@ -11,7 +11,9 @@ export type Options = {
   refine: boolean;            // AI merapikan awal & akhir klip
   ending: "fade" | "soft" | "cut";   // penutup klip
   cover: boolean;             // cover frame terbaik + judul di awal klip
-  hook: boolean;              // teks hook 3 detik pertama
+  hook: boolean;              // opening title di detik-detik awal
+  hook_style: "bar" | "highlight" | "box";   // gaya opening title
+  accent: string;             // warna aksen: lime|yellow|cyan|pink|orange
   captions: boolean;          // caption TikTok + YouTube Shorts
   sfx: boolean;
   music: boolean;             // musik latar dari folder musik

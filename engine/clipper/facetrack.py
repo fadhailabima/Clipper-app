@@ -97,10 +97,10 @@ def _get_detector(w: int, h: int):
     return _detector
 
 
-def _frames(source: str, start: float, dur: float, w: int, h: int):
+def _frames(source: str, start: float, dur: float, w: int, h: int, fps: float = SAMPLE_FPS):
     cmd = [find_bin("ffmpeg"), "-hide_banner", "-loglevel", "error",
            "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", source,
-           "-vf", f"fps={SAMPLE_FPS},scale={w}:{h}", "-an",
+           "-vf", f"fps={fps},scale={w}:{h}", "-an",
            "-f", "rawvideo", "-pix_fmt", "bgr24", "pipe:1"]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     size = w * h * 3

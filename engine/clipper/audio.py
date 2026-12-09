@@ -20,6 +20,9 @@ MUSIC_EXT = {".mp3", ".m4a", ".wav", ".aac", ".flac", ".ogg"}
 _SFX = {
     "whoosh": ("anoisesrc=d=0.55:c=pink:a=0.9:r=48000",
                "highpass=f=250,lowpass=f=4500,afade=t=in:d=0.3:curve=exp,afade=t=out:st=0.3:d=0.25,volume=0.55"),
+    # swipe: desis pendek yang naik, pas dengan teks yang meluncur masuk (opening title bar/highlight)
+    "swipe": ("anoisesrc=d=0.34:c=white:a=0.8:r=48000",
+              "highpass=f=1400,lowpass=f=9000,afade=t=in:d=0.2:curve=exp,afade=t=out:st=0.2:d=0.14,volume=0.32"),
     "pop": ("aevalsrc='0.9*sin(2*PI*(380+1500*exp(-t*45))*t)*exp(-t*28)':d=0.18:s=48000",
             "afade=t=out:st=0.12:d=0.06,volume=0.7"),
 }
@@ -49,7 +52,7 @@ def pick_music(seed: str) -> Path | None:
 
 
 def build(dur: float, *, music: Path | None, music_volume: float, whoosh_at: float | None,
-          pop_at: float | None, noise_reduction: bool, first_index: int = 1,
+          pop_at: float | None, noise_reduction: bool, first_index: int = 1, pop_kind: str = "pop",
           pad: float = 0.0, fade_start: float | None = None) -> tuple[list[str], str]:
     """Return (input args tambahan, filtergraph audio). Input 0 = video base (suara orang);
     input tambahan mulai di index first_index. Output filtergraph di label [aout]."""
@@ -75,7 +78,7 @@ def build(dur: float, *, music: Path | None, music_volume: float, whoosh_at: flo
     else:
         graph.append(voice + "[v]")
 
-    for name, at in (("whoosh", whoosh_at), ("pop", pop_at)):
+    for name, at in (("whoosh", whoosh_at), (pop_kind, pop_at)):
         if at is None:
             continue
         inputs += ["-i", str(sfx(name))]

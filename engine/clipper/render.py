@@ -57,6 +57,23 @@ def _tracking_chain(source: str, start: float, end: float, layout: str, out_dir:
     return facetrack.video_chain(tr, "track.cmd", OUT_W, OUT_H, fps), meta
 
 
+def _reaction_chain(source: str, start: float, end: float) -> tuple[str | None, dict]:
+    """Layout reaction (facecam atas, gameplay bawah). None kalau facecam tidak ketemu."""
+    from . import reaction
+    info = ffmpeg.probe(source)
+    w, h = info["width"], info["height"]
+    if not w or not h or w / h < 1.2:
+        return None, {"reaction": "sumber bukan landscape"}
+    try:
+        lay = reaction.detect(source, start, end, w, h, OUT_W, OUT_H)
+    except Exception as e:
+        log.warning("deteksi facecam gagal: %s", e)
+        return None, {"reaction": f"error: {e}"}
+    if lay is None:
+        return None, {"reaction": "facecam tidak terdeteksi, pakai auto"}
+    return reaction.video_chain(lay, OUT_W, OUT_H), {"reaction": lay.info()}
+
+
 COVER_SEC = 0.5     # durasi cover di awal klip (video diganti gambar cover, audio tetap jalan)
 
 # Penutup klip. after = durasi minimal setelah kata terakhir (kalau jeda aslinya kurang, frame
@@ -82,7 +99,6 @@ def ending_plan(words: list[dict], start: float, end: float, mode: str) -> dict:
     return {"pad": round(pad, 3), "total": round(total, 3),
             "afade": round(last + 0.04, 3),                      # suara memudar setelah kata terakhir
             "vfade": min(cfg["vfade"], total - last) if cfg["vfade"] else 0.0}
-HOOK_END = 3.0      # teks hook tampil sampai detik ini
 
 
 def render_clip(source: str, out_dir: Path, clip: dict, words: list[dict], *,
@@ -91,12 +107,12 @@ def render_clip(source: str, out_dir: Path, clip: dict, words: list[dict], *,
                 cover_text: str | None = None, hook_text: str | None = None,
                 music: Path | None = None, music_volume: float = 0.2, sfx: bool = True,
                 speech: list[tuple[float, float]] | None = None, active_speaker: bool = True,
-                ending: str = "fade") -> Path:
+                ending: str = "fade", hook_style: str = "bar", accent: str = "lime") -> Path:
     """Render 2 tahap:
       1. base.mp4  — reframe (face tracking) + audio mentah, tanpa subtitle (bitrate tinggi)
       2. clip.mp4  — base + subtitle + teks hook + cover di awal + musik/SFX + loudnorm
     speech: rentang waktu (relatif klip) yang berisi suara orang, untuk active speaker."""
-    from . import audio
+    from . import audio, opening
     from .cover import make_cover
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -105,7 +121,12 @@ def render_clip(source: str, out_dir: Path, clip: dict, words: list[dict], *,
 
     # ---- tahap 1: base ----
     chain, track_info = (None, {})
-    if layout in ("auto", "split"):
+    if layout == "reaction":
+        chain, track_info = _reaction_chain(source, start, end)
+        if chain is None:   # tidak ada facecam → ikuti wajah seperti layout auto
+            chain, more = _tracking_chain(source, start, end, "auto", out_dir, speech, active_speaker)
+            track_info.update(more)
+    elif layout in ("auto", "split"):
         chain, track_info = _tracking_chain(source, start, end, layout, out_dir, speech, active_speaker)
     clip["track"] = track_info
     ffmpeg.run([
@@ -120,16 +141,22 @@ def render_clip(source: str, out_dir: Path, clip: dict, words: list[dict], *,
     # ---- cover ----
     cover = bool(cover_text and cover_text.strip()) and dur > 3
     if cover:
-        clip["cover_frame"] = round(make_cover(out_dir / "base.mp4", out_dir, cover_text, dur), 2)
+        clip["cover_frame"] = round(make_cover(out_dir / "base.mp4", out_dir, cover_text, dur,
+                                               accent=opening.accent_rgb(accent)), 2)
 
     # ---- subtitle + hook ----
     hook = None
     if hook_text and hook_text.strip():
-        hook = (hook_text, COVER_SEC if cover else 0.0, min(HOOK_END, dur))
+        h0 = COVER_SEC if cover else 0.0
+        h1 = min(h0 + opening.hook_duration(opening.split_lines(hook_text)), dur - 0.3)
+        if h1 - h0 >= 1.0:
+            hook = (hook_text, h0, h1)
+            clip["hook_style"] = hook_style
     subs = None
     if subtitle_style or hook:
         write_ass(out_dir / "subs.ass", words if subtitle_style else [], start, end,
-                  subtitle_style or "bold_pop", max_words=sub_words or None, hook=hook)
+                  subtitle_style or "bold_pop", max_words=sub_words or None, hook=hook,
+                  hook_style=hook_style, accent=accent)
         subs = "subs.ass"  # path relatif (cwd=out_dir) supaya aman dari escaping filtergraph
 
     # ---- tahap 2: final ----
@@ -152,6 +179,7 @@ def render_clip(source: str, out_dir: Path, clip: dict, words: list[dict], *,
         pad=end_p["pad"], fade_start=end_p["afade"],
         whoosh_at=(COVER_SEC - 0.22) if (sfx and cover) else None,
         pop_at=(hook[1] + 0.02) if (sfx and hook) else None,
+        pop_kind="pop" if hook_style == "box" else "swipe",
         first_index=2 if cover else 1)
     clip["music"] = music.name if music else None
 

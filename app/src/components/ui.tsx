@@ -106,3 +106,37 @@ export const fmt = (s = 0) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)
 
 export const fmtDate = (sec: number) => new Date(sec * 1000).toLocaleString("id-ID",
   { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+/** Preview mini 9:16 untuk opening title. Animasi diputar ulang tiap gaya/warna berubah. */
+export const ACCENTS: Record<string, string> = {
+  lime: "#C6F432", yellow: "#FFE14D", cyan: "#3DDCFF", pink: "#FF5FA2", orange: "#FF8A1F",
+};
+
+export function OpeningPreview({ style, accent, lines }: { style: string; accent: string; lines?: [string, string] }) {
+  const [a, b] = lines ?? ["Lucia Mengungkap", "Rahasia Besar"];
+  const color = ACCENTS[accent] ?? accent;
+  const [tick, setTick] = useState(0);
+  return (
+    <button className="op-prev" onClick={() => setTick((t) => t + 1)} title="Putar ulang animasi"
+      style={{ ["--acc" as string]: color }}>
+      <div key={`${style}-${accent}-${tick}`} className={`op is-${style}`}>
+        {style === "box" ? <div className="op-box">{`${a} ${b}`.toUpperCase()}</div> : <>
+          {style === "bar" && <span className="op-bar" />}
+          <div className="op-txt"><div className="op-l1">{a}</div><div className="op-l2">{b}</div></div>
+        </>}
+      </div>
+      <div className="op-sub">YEAH <b>I</b> MEAN</div>
+    </button>
+  );
+}
+
+export function Swatches({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <div className="swatches" role="radiogroup">
+      {Object.entries(ACCENTS).map(([k, c]) => (
+        <button key={k} role="radio" aria-checked={value === k} aria-label={k} title={k}
+          className={value === k ? "on" : ""} style={{ background: c }} onClick={() => onChange(k)} />
+      ))}
+    </div>
+  );
+}

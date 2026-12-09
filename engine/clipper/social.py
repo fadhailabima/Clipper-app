@@ -16,8 +16,10 @@ SYSTEM = """Kamu social media editor untuk konten short-form (TikTok & YouTube S
 Dari transkrip satu klip, buat:
 - cover_text: teks besar di cover, maks 6 kata, bikin penasaran. Tandai SATU kata terpenting
   dengan **dua bintang** (mis. "Modal **300 Ribu** Ikut Ultra").
-- hook_text: teks di atas layar 3 detik pertama, maks 8 kata, berupa pertanyaan atau pernyataan
-  yang bikin orang tetap nonton. Jangan sama persis dengan cover_text.
+- hook_text: judul pembuka yang tampil 3 detik pertama, total maks 7 kata, Title Case, dalam DUA
+  bagian dipisah " | ": bagian 1 = siapa/apa (konteks, 2–3 kata), bagian 2 = punchline yang bikin
+  penasaran (2–4 kata). Contoh: "Lucia Mengungkap | Rahasia Besar", "Gaji Pertama | Langsung Habis?".
+  Tiap bagian maks ±18 huruf. Jangan sama persis dengan cover_text.
 - tiktok_caption: 1–2 kalimat santai, maks 150 karakter, TANPA hashtag.
 - tiktok_hashtags: 3–6 hashtag relevan (tanpa tanda #), campur niche & umum, huruf kecil.
 - youtube_title: judul Shorts maks 90 karakter, tanpa hashtag.
@@ -47,6 +49,21 @@ def _clean_tag(t: str) -> str:
     return "".join(ch for ch in t.strip().lstrip("#").lower() if ch.isalnum() or ch == "_")
 
 
+def _hook(t: str) -> str:
+    """Rapikan hook 'Bagian 1 | Bagian 2' (maks 2 bagian, maks 10 kata)."""
+    parts = [" ".join(p.replace("*", "").split()) for p in t.split("|")]
+    parts = [p for p in parts if p]
+    if len(parts) > 2:
+        parts = [parts[0], " ".join(parts[1:])]
+    out, n = [], 0
+    for p in parts:
+        w = p.split()[: max(0, 10 - n)]
+        n += len(w)
+        if w:
+            out.append(" ".join(w))
+    return " | ".join(out)
+
+
 def normalize(d: dict) -> dict:
     """Rapikan output model (panjang, hashtag) supaya aman dipakai langsung."""
     tags = [t for t in (_clean_tag(x) for x in d.get("tiktok_hashtags", [])) if t][:6]
@@ -54,7 +71,7 @@ def normalize(d: dict) -> dict:
     cap = d.get("tiktok_caption", "").strip()[:150]
     return {
         "cover_text": " ".join(d.get("cover_text", "").split()[:8]),
-        "hook_text": " ".join(d.get("hook_text", "").split()[:10]),
+        "hook_text": _hook(d.get("hook_text", "")),
         "tiktok": {
             "caption": cap,
             "hashtags": tags,

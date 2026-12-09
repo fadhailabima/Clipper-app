@@ -2,6 +2,8 @@
 import os
 from pathlib import Path
 
+from . import opening
+
 W, H = 1080, 1920
 
 # Warna ASS: &HAABBGGRR
@@ -75,15 +77,9 @@ def _chunk(words: list[dict], max_words: int, max_chars: int = 22) -> list[list[
     return chunks
 
 
-def _hook_event(text: str, start: float, end: float) -> str:
-    """Teks hook di atas layar: muncul dengan efek pop (membesar cepat), hilang dengan fade."""
-    t = _esc(text).upper()
-    return (f"Dialogue: 1,{_ts(start)},{_ts(end)},Hook,,0,0,0,,"
-            f"{{\\fad(0,180)\\fscx70\\fscy70\\t(0,140,\\fscx106\\fscy106)\\t(140,220,\\fscx100\\fscy100)}}{t}")
-
-
 def build_ass(words: list[dict], clip_start: float, clip_end: float, style: str = "bold_pop",
-              max_words: int | None = None, hook: tuple[str, float, float] | None = None) -> str:
+              max_words: int | None = None, hook: tuple[str, float, float] | None = None,
+              hook_style: str = "bar", accent: str = opening.ACCENTS["lime"]) -> str:
     font, size, prim, sec, outc, back, bold, bstyle, outline, shadow, mv, upper, style_words = \
         STYLES.get(style, STYLES["bold_pop"])
     max_words = max_words or style_words
@@ -100,6 +96,7 @@ def build_ass(words: list[dict], clip_start: float, clip_end: float, style: str 
         for w in words if w["end"] > clip_start and w["start"] < clip_end
     ]
 
+    hook_styles = "\n".join(opening.styles(hook_style, accent)) if hook else ""
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
@@ -110,14 +107,14 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Main,{font},{size},{prim},{sec},{outc},{back},{-1 if bold else 0},0,0,0,100,100,0,0,{bstyle},{outline},{shadow},2,80,80,{mv},1
-Style: Hook,Arial Black,66,{WHITE},{WHITE},&H00000000,&H28000000,-1,0,0,0,100,100,0,0,3,18,0,8,90,90,250,1
+{hook_styles}
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     lines = []
     if hook and hook[0].strip():
-        lines.append(_hook_event(*hook))
+        lines += opening.events(hook[0], hook[1], hook[2], hook_style, accent)
     chunks = _chunk(rel, max_words, max_chars)
     for ci, ch in enumerate(chunks):
         c_start, c_end = ch[0]["start"], ch[-1]["end"] + 0.15
@@ -151,6 +148,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return header + "\n".join(lines) + "\n"
 
 
-def write_ass(path: Path, words, clip_start, clip_end, style="bold_pop", max_words=None, hook=None) -> Path:
-    path.write_text(build_ass(words, clip_start, clip_end, style, max_words, hook), encoding="utf-8")
+def write_ass(path: Path, words, clip_start, clip_end, style="bold_pop", max_words=None, hook=None,
+              hook_style="bar", accent=opening.ACCENTS["lime"]) -> Path:
+    path.write_text(build_ass(words, clip_start, clip_end, style, max_words, hook, hook_style, accent),
+                    encoding="utf-8")
     return path
