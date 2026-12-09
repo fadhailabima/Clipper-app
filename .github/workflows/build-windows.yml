@@ -1,5 +1,5 @@
 # Build installer Windows di server GitHub (tanpa perlu PC Windows).
-# Jalankan manual: tab Actions → "Build Windows" → Run workflow. Hasil: artifact Clipper-windows.
+# Jalankan manual: tab Actions → "Build Windows" → Run workflow. Hasil: artifact TeknaClip-windows.
 name: Build Windows
 
 on:
@@ -38,6 +38,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: Clipper-windows
+          name: TeknaClip-windows
           path: app/src-tauri/target/release/bundle/nsis/*.exe
           if-no-files-found: error

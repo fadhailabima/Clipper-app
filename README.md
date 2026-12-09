@@ -1,4 +1,4 @@
-# Clipper — YouTube auto-clipper (macOS)
+# TeknaClip — YouTube auto-clipper (macOS)
 
 Tauri 2 + Next.js (UI) · Python FastAPI sidecar (engine) · OpenAI (transkrip + pilih momen) · ffmpeg (render)
 
@@ -65,7 +65,7 @@ cd app && npm install && cd ..
 ```
 Karena belum di-notarize, kalau macOS blokir:
 ```bash
-xattr -cr /Applications/Clipper.app
+xattr -cr /Applications/TeknaClip.app
 ```
 
 ### Apple Silicon + Intel
@@ -96,11 +96,11 @@ winget install Python.Python.3.12 OpenJS.NodeJS.LTS Rustlang.Rustup Microsoft.Vi
 # Build Tools: centang "Desktop development with C++", lalu buka terminal baru
 rustup default stable-msvc
 powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
-# hasil: app\src-tauri\target\release\bundle\nsis\Clipper_<versi>_x64-setup.exe
+# hasil: app\src-tauri\target\release\bundle\nsis\TeknaClip_<versi>_x64-setup.exe
 ```
 
 **B. Di GitHub Actions (tanpa PC Windows)**: push project ke repo GitHub → tab **Actions** →
-**Build Windows** → **Run workflow**. Installer muncul sebagai artifact `Clipper-windows` (±20–30 menit).
+**Build Windows** → **Run workflow**. Installer muncul sebagai artifact `TeknaClip-windows` (±20–30 menit).
 
 Catatan Windows:
 - ffmpeg: build static BtbN (GPL, termasuk libass); deno: rilis resmi. Diunduh otomatis ke `vendor/windows-x64/`.

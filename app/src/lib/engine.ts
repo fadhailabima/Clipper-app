@@ -37,7 +37,9 @@ export type Clip = {
   edit?: Partial<Options>;
 };
 
-export type ClipEdit = Partial<Options> & { start?: number; end?: number; hook_text?: string; cover_text?: string };
+export type SubEdit = { start: number; end: number; text: string };
+export type SubLine = SubEdit & { orig: string };
+export type ClipEdit = Partial<Options> & { start?: number; end?: number; hook_text?: string; cover_text?: string; sub_edits?: SubEdit[] };
 
 export type Window = {
   start: number; end: number; duration: number; source: string;
@@ -100,6 +102,8 @@ export const api = {
   media: (p: string, rev?: number) => `${ENGINE}/media/${p}${rev ? `?v=${rev}` : ""}`,
   renderClip: (job: string, idx: number, edit: ClipEdit) => req<Clip>(`/jobs/${job}/clips/${idx}/render`, { edit }),
   clipWindow: (job: string, idx: number) => req<Window>(`/jobs/${job}/clips/${idx}/transcript`),
+  clipSubtitles: (job: string, idx: number) =>
+    req<{ lines: SubLine[]; extra: SubEdit[] }>(`/jobs/${job}/clips/${idx}/subtitles`),
   suggest: (job: string, idx: number, start: number, end: number, variant: number) =>
     req<{ hook_text: string; cover_text: string }>(`/jobs/${job}/clips/${idx}/suggest`, { start, end, variant }),
 };

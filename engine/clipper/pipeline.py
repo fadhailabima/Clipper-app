@@ -202,6 +202,51 @@ def load_transcript(url: str, info: dict, o: Options, api_key: str | None, cb=No
     return tr
 
 
+_TOK = re.compile(r"^(.*?)([.,?!]*)$")
+
+
+def _tokens(text: str) -> list[tuple[str, str]]:
+    """'Kenapa kamu lelah?' → [('Kenapa',''), ('kamu',''), ('lelah','?')]."""
+    out: list[tuple[str, str]] = []
+    for t in text.split():
+        core, p = _TOK.match(t).groups()
+        if core:
+            out.append((core, p[:1]))
+        elif p and out:
+            out[-1] = (out[-1][0], p[:1])
+    return out
+
+
+def apply_sub_edits(words: list[dict], edits: list[dict] | None) -> list[dict]:
+    """Koreksi subtitle manual dari editor. Tiap edit = {start, end, text} (detik absolut video):
+    kata yang mulai di [start, end] diganti teks baru. Jumlah kata sama → timing per kata tetap;
+    beda → durasi baris dibagi ke kata baru sesuai panjangnya. Teks kosong = baris dihapus."""
+    if not edits:
+        return words
+    out = list(words)
+    for e in sorted(edits, key=lambda e: float(e["start"])):
+        a, b = float(e["start"]) - 0.01, float(e["end"]) + 0.01
+        idx = [i for i, w in enumerate(out) if a <= w["start"] <= b]
+        if not idx:
+            continue
+        old = out[idx[0]:idx[-1] + 1]
+        toks = _tokens(str(e.get("text") or ""))
+        if len(toks) == len(old):
+            new = [{**w, "word": t, "p": p} for w, (t, p) in zip(old, toks)]
+        elif toks:
+            s0, s1 = old[0]["start"], old[-1]["end"]
+            weights = [len(t) + 2 for t, _ in toks]
+            total, t0, new = sum(weights), s0, []
+            for (tw, p), wt in zip(toks, weights):
+                d = (s1 - s0) * wt / total
+                new.append({"word": tw, "start": round(t0, 3), "end": round(t0 + d, 3), "p": p})
+                t0 += d
+        else:
+            new = []
+        out = out[:idx[0]] + new + out[idx[-1] + 1:]
+    return out
+
+
 def produce_clip(job: Job, c: dict, all_words: list[dict], info: dict, o: Options, api_key: str | None,
                  ctx: dict, workdir: Path, sec=None, label: str = "klip", regen_social: bool = True,
                  keep_texts: bool = False) -> None:
@@ -216,6 +261,13 @@ def produce_clip(job: Job, c: dict, all_words: list[dict], info: dict, o: Option
         fixed = polish_words(words, ctx, api_key, cache_dir=workdir)
         c["fixes"] = sum(1 for a, b in zip(words, fixed) if a["word"] != b["word"]) + abs(len(fixed) - len(words))
         words = fixed
+    out = job_dir / name
+    out.mkdir(parents=True, exist_ok=True)
+    # dasar untuk editor teks subtitle (sesudah koreksi AI, sebelum koreksi manual)
+    (out / "words.json").write_text(json.dumps(
+        [{k: w.get(k) for k in ("word", "start", "end", "p")} for w in words
+         if c["start"] - 0.01 <= w["start"] < c["end"]], ensure_ascii=False))
+    words = apply_sub_edits(words, c.get("sub_edits"))
     c["text"] = " ".join(w["word"] for w in words if c["start"] <= w["start"] < c["end"])
     if regen_social and (o.cover or o.hook or o.captions):
         job.message = f"caption & cover {label}"
@@ -236,7 +288,6 @@ def produce_clip(job: Job, c: dict, all_words: list[dict], info: dict, o: Option
             sec.set_exception(e)
     src, off = fetch_section(job.url, info, sec)
     job.message = f"render {label}"
-    out = job_dir / name
     for old in ("cover.png", "cover.jpg", "caption.txt"):   # render ulang tanpa cover → jangan sisakan yang lama
         (out / old).unlink(missing_ok=True)
     music = audio.pick_music(f"{job.id}-{name}") if o.music else None
@@ -284,6 +335,10 @@ def rerender_clip(job: Job, idx: int, edit: dict, api_key: str | None = None):
                 raise RuntimeError("Klip minimal 3 detik")
             range_changed = abs(a - c["start"]) > 0.05 or abs(b - c["end"]) > 0.05
             c["start"], c["end"] = round(a, 3), round(b, 3)
+        if isinstance(edit.get("sub_edits"), list):
+            c["sub_edits"] = [{"start": round(float(x["start"]), 3), "end": round(float(x["end"]), 3),
+                               "text": str(x.get("text") or "").strip()[:300]}
+                              for x in edit["sub_edits"] if "start" in x and "end" in x]
         for k in ("hook_text", "cover_text"):
             if k in edit and edit[k] is not None:
                 c[k] = edit[k]

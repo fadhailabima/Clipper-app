@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Clipper",
+  "productName": "TeknaClip",
   "version": "0.1.0",
   "identifier": "com.bima.clipper",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Clipper",
+        "title": "TeknaClip",
         "width": 1240,
         "height": 840,
         "minWidth": 980,
@@ -48,6 +48,6 @@
       "signingIdentity": "-",
       "entitlements": "Entitlements.plist"
     },
-    "copyright": "Clipper. Menyertakan FFmpeg (GPLv3) dan Deno (MIT); lihat THIRD_PARTY_NOTICES.md"
+    "copyright": "TeknaClip. Menyertakan FFmpeg (GPLv3) dan Deno (MIT); lihat THIRD_PARTY_NOTICES.md"
   }
 }

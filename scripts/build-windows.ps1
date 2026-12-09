@@ -1,10 +1,10 @@
-# Build Clipper untuk Windows (x64): engine (PyInstaller) + ffmpeg/ffprobe/deno + installer .exe (NSIS).
+# Build TeknaClip untuk Windows (x64): engine (PyInstaller) + ffmpeg/ffprobe/deno + installer .exe (NSIS).
 # Jalankan di Windows 10/11 dari folder project:
 #   powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
 # Prasyarat (sekali saja):
 #   winget install Python.Python.3.12 OpenJS.NodeJS.LTS Rustlang.Rustup Microsoft.VisualStudio.2022.BuildTools
 #   (Build Tools: centang "Desktop development with C++")  lalu: rustup default stable-msvc
-# Hasil: app\src-tauri\target\release\bundle\nsis\Clipper_<versi>_x64-setup.exe
+# Hasil: app\src-tauri\target\release\bundle\nsis\TeknaClip_<versi>_x64-setup.exe
 
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path $PSScriptRoot -Parent)

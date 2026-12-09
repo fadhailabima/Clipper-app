@@ -25,6 +25,7 @@ ACCENTS = {
     "cyan": "3DDCFF",
     "pink": "FF5FA2",
     "orange": "FF8A1F",
+    "violet": "A970FF",
 }
 HOOK_POS = {"middle": 1090, "top": 400}   # tengah: di antara dagu & subtitle; atas: ruang kepala
 HOOK_STYLES = ("bar", "highlight", "box", "tape", "stamp", "ticker", "neon", "serif", "sticker")

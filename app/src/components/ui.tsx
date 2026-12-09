@@ -109,7 +109,7 @@ export const fmtDate = (sec: number) => new Date(sec * 1000).toLocaleString("id-
 
 /** Gaya opening title & subtitle (nama = id di engine). */
 export const ACCENTS: Record<string, string> = {
-  lime: "#C6F432", yellow: "#FFE14D", cyan: "#3DDCFF", pink: "#FF5FA2", orange: "#FF8A1F",
+  lime: "#C6F432", yellow: "#FFE14D", cyan: "#3DDCFF", pink: "#FF5FA2", orange: "#FF8A1F", violet: "#A970FF",
 };
 export const HOOK_STYLES: [string, string][] = [
   ["bar", "Garis aksen"], ["highlight", "Highlight"], ["tape", "Pita"], ["stamp", "Cap merah"],
@@ -189,5 +189,22 @@ export function Swatches({ value, onChange }: { value: string; onChange: (v: str
           className={value === k ? "on" : ""} style={{ background: c }} onClick={() => onChange(k)} />
       ))}
     </div>
+  );
+}
+
+/** Logo TeknaClip: play "terpotong" (handle trim + segitiga play) di kotak ungu. */
+export function Logo({ size = 22 }: { size?: number }) {
+  return (
+    <svg viewBox="100 100 824 824" width={size} height={size} aria-hidden="true">
+      <defs>
+        <linearGradient id="tkg" x1="0" y1="0" x2="0.35" y2="1">
+          <stop offset="0" stopColor="#9B6BFF" /><stop offset="1" stopColor="#5A1EC8" />
+        </linearGradient>
+      </defs>
+      <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#tkg)" />
+      <g transform="translate(-24 0)" fill="#fff" stroke="#fff" strokeWidth="22" strokeLinejoin="round">
+        <path d="M395 330 L490 384.9 L490 639.1 L395 694 Z" /><path d="M545 416.7 L720 512 L545 607.3 Z" />
+      </g>
+    </svg>
   );
 }

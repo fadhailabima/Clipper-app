@@ -1,6 +1,6 @@
 import "./globals.css";
 
-export const metadata = { title: "Clipper" };
+export const metadata = { title: "TeknaClip" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, loadKey, saveKey, type Job, type Options, type Plan, type Probe } from "../lib/engine";
 import { ClipModal, JobCard } from "../components/jobs";
-import { Chips, HOOK_STYLES, Icon, OpeningPreview, SUB_STYLES, Section, Seg, StyleGallery, Swatches, ToggleRow, fmt } from "../components/ui";
+import { Logo, Chips, HOOK_STYLES, Icon, OpeningPreview, SUB_STYLES, Section, Seg, StyleGallery, Swatches, ToggleRow, fmt } from "../components/ui";
 
 const DEFAULT: Options = {
   duration: "30-60", count: 8, style: "auto", language: "id", transcript: "auto", hook_pos: "middle", subtitle: "bold_pop", sub_words: 0, polish: true, refine: true, ending: "fade",
@@ -206,7 +206,7 @@ export default function Home() {
   return (
     <div className="app">
       <header className="topbar">
-        <div className="brand"><span className="mark" aria-hidden="true" /><span className="word">CLIPPER</span></div>
+        <div className="brand"><Logo /><span className="word">TEKNA<b>CLIP</b></span></div>
         <div className="right">
           <span className="status"><span className="dot" />ENGINE</span>
           <button className="keybtn" onClick={() => setShowKey(true)}>
@@ -252,7 +252,7 @@ export default function Home() {
           {jobs.length === 0 && !probe && (
             <div className="slate">
               <h1 className="display">Satu video panjang.<br /><em>Sepuluh klip</em> siap posting.</h1>
-              <p>Clipper membaca transkrip, memilih momen terkuat, lalu memotongnya jadi 9:16 lengkap dengan opening title, subtitle, dan caption. Hanya bagian yang dipakai yang didownload.</p>
+              <p>TeknaClip membaca transkrip, memilih momen terkuat, lalu memotongnya jadi 9:16 lengkap dengan opening title, subtitle, dan caption. Hanya bagian yang dipakai yang didownload.</p>
               <ol className="ruler">
                 <li><span className="tc">00:00</span><b>Tempel link</b><span className="d">Video YouTube publik, lalu Scan.</span></li>
                 <li><span className="tc">00:05</span><b>Atur di Inspector</b><span className="d">Jumlah &amp; durasi sudah direkomendasikan.</span></li>

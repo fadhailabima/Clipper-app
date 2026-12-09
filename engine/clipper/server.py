@@ -257,6 +257,35 @@ def clip_transcript(job_id: str, idx: int, pad: float = 45.0):
             "source": tr.get("source", "whisper"), "options": clip_options(job, c).__dict__}
 
 
+@app.get("/jobs/{job_id}/clips/{idx}/subtitles")
+def clip_subtitles(job_id: str, idx: int):
+    """Teks subtitle klip per baris untuk diedit. Dasar = kata sesudah koreksi AI (words.json dari
+    render terakhir); 'text' sudah memuat koreksi manual (sub_edits) kalau ada."""
+    from .boundaries import punctuate
+    from .subtitles import _chunk
+    job, c = _clip(job_id, idx)
+    f = config.OUTPUT_DIR / job.id / c["dir"] / "words.json"
+    if f.exists():
+        words = json.loads(f.read_text())
+    else:   # klip lama (sebelum fitur ini): pakai transkrip mentah
+        tr = _cached_transcript(job)
+        punctuate(tr["words"], tr["segments"])
+        words = [w for w in tr["words"] if c["start"] - 0.01 <= w["start"] < c["end"]]
+    edits = c.get("sub_edits") or []
+    lines, used = [], set()
+    for ch in _chunk(words, 8, 44):
+        a, b = ch[0]["start"], ch[-1]["end"]
+        orig = " ".join(w["word"] + (w.get("p") or "") for w in ch)
+        hit = next((i for i, e in enumerate(edits)
+                    if abs(e["start"] - a) < 0.02 and abs(e["end"] - b) < 0.02), None)
+        if hit is not None:
+            used.add(hit)
+        lines.append({"start": a, "end": b, "orig": orig,
+                      "text": edits[hit]["text"] if hit is not None else orig})
+    # edit yang barisnya sudah tidak ada (mis. rentang klip berubah) tetap dibawa supaya tidak hilang
+    return {"lines": lines, "extra": [e for i, e in enumerate(edits) if i not in used]}
+
+
 class SuggestIn(BaseModel):
     start: float | None = None
     end: float | None = None

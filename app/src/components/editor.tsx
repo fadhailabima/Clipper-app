@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent } from "react";
-import { api, type ClipEdit, type Job, type Window } from "../lib/engine";
+import { api, type ClipEdit, type Job, type SubEdit, type SubLine, type Window } from "../lib/engine";
 import { Chips, Icon, OpeningPreview, Seg, StyleGallery, Swatches, Toggle } from "./ui";
 
 const LAYOUTS = [["auto", "Auto"], ["split", "Split"], ["reaction", "Stream"], ["blur", "Blur"], ["crop", "Crop"], ["16:9", "16:9"]];
@@ -78,6 +78,8 @@ export function ClipEditor({ job, index }: { job: Job; index: number }) {
   const [variant, setVariant] = useState(1);
   const [sugBusy, setSugBusy] = useState(false);
   const [sending, setSending] = useState(false);
+  const [lines, setLines] = useState<SubLine[] | null>(null);
+  const [extra, setExtra] = useState<SubEdit[]>([]);
   const textRef = useRef<HTMLDivElement>(null);
 
   // reset saat pindah klip
@@ -95,6 +97,15 @@ export function ClipEditor({ job, index }: { job: Job; index: number }) {
     }).catch((e) => setErr((e as Error).message));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [job.id, index]);
+
+  // teks subtitle: dimuat ulang tiap selesai render (rev berubah) supaya mengikuti hasil terbaru
+  useEffect(() => {
+    if (c.status === "queued" || c.status === "rendering") return;
+    setLines(null);
+    api.clipSubtitles(job.id, index).then((r) => { setLines(r.lines); setExtra(r.extra); })
+      .catch(() => { setLines([]); setExtra([]); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [job.id, index, c.rev, c.status]);
 
   // kata pertama di rentang terlihat di kotak transkrip
   useEffect(() => {
@@ -118,6 +129,8 @@ export function ClipEditor({ job, index }: { job: Job; index: number }) {
   const busy = c.status === "queued" || c.status === "rendering" || sending;
   const hookText = [l1, l2].filter((x) => x.trim()).join(" | ");
   const dirty = Math.abs(start - c.start) > 0.05 || Math.abs(end - c.end) > 0.05;
+  const subEdits = (lines ?? []).filter((l) => l.text.trim() !== l.orig);
+  const setLine = (i: number, text: string) => setLines((ls) => ls && ls.map((l, j) => (j === i ? { ...l, text } : l)));
 
   function clickWord(w: { s: number; e: number }) {
     // klik kata: sebelum tengah klip → jadi awal, sesudahnya → jadi akhir
@@ -141,7 +154,8 @@ export function ClipEditor({ job, index }: { job: Job; index: number }) {
   async function render() {
     setSending(true); setErr("");
     try {
-      await api.renderClip(job.id, index, { ...o, start, end, hook_text: hookText, cover_text: cover });
+      const sub_edits = lines ? [...extra, ...subEdits.map(({ start, end, text }) => ({ start, end, text: text.trim() }))] : undefined;
+      await api.renderClip(job.id, index, { ...o, start, end, hook_text: hookText, cover_text: cover, sub_edits });
     } catch (e) { setErr((e as Error).message); }
     setSending(false);
   }
@@ -211,6 +225,29 @@ export function ClipEditor({ job, index }: { job: Job; index: number }) {
       <div className="ed-sec">
         <div className="bh"><span className="mono">SUBTITLE</span></div>
         <StyleGallery kind="sub" value={(o.subtitle as string) ?? "none"} accent={o.accent ?? "lime"} onChange={(v) => set("subtitle", v)} />
+        {o.subtitle !== "none" && <>
+          <div className="bh sub-h"><span className="lbl">Teks subtitle</span>
+            <span className="muted small">{subEdits.length ? `${subEdits.length} baris diubah` : "klik baris untuk memperbaiki"}</span>
+          </div>
+          {!lines ? <div className="ed-load small"><span className="spinner" style={{ width: 13, height: 13 }} />Memuat subtitle…</div>
+            : !lines.length ? <div className="hint">Subtitle belum tersedia untuk klip ini.</div>
+            : <div className="sublines">
+              {lines.map((l, i) => {
+                const edited = l.text.trim() !== l.orig;
+                return (
+                  <div key={`${l.start}-${i}`} className={`subline${edited ? " edited" : ""}`}>
+                    <span className="tc">{t2(l.start - c.start < 0 ? 0 : l.start - c.start)}</span>
+                    <input value={l.text} onChange={(e) => setLine(i, e.target.value)} maxLength={300}
+                      aria-label={`Baris subtitle ${i + 1}`} spellCheck={false} />
+                    {edited
+                      ? <button className="iconbtn" title={`Kembalikan: ${l.orig}`} onClick={() => setLine(i, l.orig)}><Icon name="retry" size={12} /></button>
+                      : <span className="sl-pad" />}
+                  </div>
+                );
+              })}
+            </div>}
+          <div className="hint">Perbaiki kata yang salah dengar. Jumlah kata sama → timing tetap; kosongkan baris untuk menghapusnya. Berlaku setelah render ulang.</div>
+        </>}
       </div>
 
       <div className="ed-sec">
